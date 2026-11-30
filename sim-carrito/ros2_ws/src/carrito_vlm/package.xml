@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>carrito_vlm</name>
+  <version>0.1.0</version>
+  <description>Pilotos del carrito con un VLM local (Ollama): VLM puro e híbrido VLM + OpenCV, y su evaluación en Gazebo</description>
+  <maintainer email="64937979+FoxyYTs@users.noreply.github.com">José Andrés</maintainer>
+  <license>Proprietary</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>tf2_msgs</exec_depend>
+  <exec_depend>cv_bridge</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <exec_depend>carrito_sim</exec_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

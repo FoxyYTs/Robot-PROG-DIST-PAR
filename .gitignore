@@ -1,0 +1,9 @@
+# Repo del proyecto del carrito (Parcial II): solo se versionan estas carpetas
+/*
+!/.gitignore
+!/esp32-carrito/
+!/sim-carrito/
+__pycache__/
+.pytest_cache/
+*.FCBak
+.env

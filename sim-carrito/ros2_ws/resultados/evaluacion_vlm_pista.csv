@@ -1,0 +1,3 @@
+piloto,escenario,intento,exito,tiempo_s,hueco_final_m,empujo,llamadas_vlm,invalidas,latencia_mediana_s
+vlm_pista,fuera_de_vista,1,0,90.0,0.49,0,15,0,4.84
+vlm_pista,tras_mueble_tv,1,0,90.1,1.48,0,14,0,5.22

@@ -1,0 +1,11 @@
+piloto,escenario,intento,exito,tiempo_s,hueco_final_m,empujo,llamadas_vlm,invalidas,latencia_mediana_s
+hibrido,libre,1,0,90.0,1.87,0,19,0,4.19
+hibrido,libre,2,1,16.0,0.2,0,3,0,4.18
+hibrido,fuera_de_vista,1,0,90.0,2.97,0,17,0,5.34
+hibrido,fuera_de_vista,2,0,90.0,3.37,0,18,0,4.92
+hibrido,tras_mueble_tv,1,0,90.0,1.12,0,17,0,4.91
+hibrido,tras_mueble_tv,2,0,90.0,1.64,0,14,0,6.33
+hibrido,tras_mesa,1,0,90.0,1.17,0,19,0,4.62
+hibrido,tras_mesa,2,0,90.0,1.19,0,18,0,4.62
+hibrido,junto_pared,1,0,90.0,1.25,0,17,0,4.73
+hibrido,junto_pared,2,0,90.0,1.06,0,16,0,5.13

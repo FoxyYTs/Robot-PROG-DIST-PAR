@@ -1,0 +1,77 @@
+"""Regla temporal "buscar la pelota y acercarse". La reemplaza el VLM/LLM, que publicará en el mismo /car/command."""
+import math
+
+import rclpy
+from geometry_msgs.msg import Point
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Range
+from std_msgs.msg import UInt8
+
+ALTO, ADELANTE, ATRAS, IZQUIERDA, DERECHA = range(5)
+CENTRADA = 0.3       # |x| menor que esto cuenta como pelota al frente; mayor que un paso de giro (W·0,2 s) para no zigzaguear
+LLEGADA_CM = 25      # un poco antes del freno de 20 cm del puente
+AREA_LLEGADA = 0.15  # la pelota a ~25 cm ocupa ~0,2 de la imagen
+AREA_CERCA = 0.05    # a ~50 cm; si el ultrasónico ve algo cerca y la pelota es más chica, es otra cosa
+EVADIR = -1          # no es un código del carrito: pide la maniobra de esquivar
+# shortcut: maniobra a ciegas de 0,2 s por paso (~15 cm atrás, ~45°, ~40 cm), el VLM debería elegir por dónde rodear
+MANIOBRA = [ATRAS] * 3 + [None] * 4 + [ADELANTE] * 8  # None = girar hacia el lado de turno
+
+
+def decidir(pelota, distancia_cm):
+    """pelota = (x, area) o None; distancia_cm la del ultrasónico (999 = sin eco)."""
+    if pelota is None:
+        return IZQUIERDA  # buscar girando
+    x, area = pelota
+    if x > CENTRADA:
+        return DERECHA
+    if x < -CENTRADA:
+        return IZQUIERDA
+    if area >= AREA_LLEGADA:
+        return ALTO  # llegó
+    if distancia_cm <= LLEGADA_CM:
+        return ALTO if area >= AREA_CERCA else EVADIR  # un mueble entre el carrito y la pelota
+    return ADELANTE
+
+
+class Seguidor(Node):
+    def __init__(self):
+        super().__init__('seguidor_pelota')
+        self.pelota = None
+        self.distancia = 999
+        self.maniobra = []
+        self.giro = DERECHA  # se alterna en cada evasión para probar los dos lados
+        self.pub = self.create_publisher(UInt8, 'car/command', 10)
+        self.create_subscription(Point, 'car/pelota', self.pelota_cbk, 10)
+        self.create_subscription(Range, 'car/distancia', self.distancia_cbk, qos_profile_sensor_data)
+        self.create_timer(0.2, self.publicar)  # 5 Hz: el watchdog del puente frena a los 500 ms
+
+    def pelota_cbk(self, msg):
+        self.pelota = (msg.x, msg.y) if msg.z else None
+
+    def distancia_cbk(self, msg):
+        self.distancia = msg.range * 100 if math.isfinite(msg.range) else 999
+
+    def publicar(self):
+        if not self.maniobra:
+            cmd = decidir(self.pelota, self.distancia)
+            if cmd != EVADIR:
+                self.pub.publish(UInt8(data=cmd))
+                return
+            self.get_logger().info('Obstaculo antes de la pelota: esquivando por la ' +
+                                   ('derecha' if self.giro == DERECHA else 'izquierda'))
+            self.maniobra = [self.giro if c is None else c for c in MANIOBRA]
+            self.giro = IZQUIERDA if self.giro == DERECHA else DERECHA
+        self.pub.publish(UInt8(data=self.maniobra.pop(0)))
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    nodo = Seguidor()
+    try:
+        rclpy.spin(nodo)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        nodo.destroy_node()
+        rclpy.try_shutdown()

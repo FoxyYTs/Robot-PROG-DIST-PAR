@@ -1,0 +1,74 @@
+# Imagen del taller TurtleBot3 (ROS 2 Humble + Gazebo Fortress + ros_gz), ya construida en este PC.
+# ollama corre siempre; la simulación va en el perfil "sim" y el carrito real en "real"
+services:
+  ollama:
+    image: ollama/ollama:0.40.14
+    container_name: ollama-carrito
+    network_mode: host  # API en 127.0.0.1:11434
+    environment:
+      # Menos VRAM por token para que el modelo de 4B quepa entero en los 4 GB de la RTX 3050
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+    volumes:
+      - ollama:/root/.ollama  # los modelos se bajan una sola vez
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia  # la RTX 3050; Gazebo sigue en la iGPU AMD
+              count: all
+              capabilities: [gpu]
+
+  sim:
+    profiles: [sim]
+    image: hands-on-workshop-turtlebot-3-simulation-in-gazebo-ros2_humble_gazebo:latest
+    container_name: sim-carrito
+    network_mode: host
+    user: "1000:1000"
+    group_add: ["983", "987"]  # video y render del host, para /dev/dri
+    environment:
+      DISPLAY: ${DISPLAY}
+      HOME: /tmp
+      # Sin esto, con varias interfaces de red el GUI y el server de Gazebo no se encuentran
+      IGN_IP: 127.0.0.1
+      # El usuario 1000 no tiene nombre en el contenedor y la partición por defecto (host:usuario) no se resuelve
+      IGN_PARTITION: carrito
+    devices:
+      - /dev/dri:/dev/dri
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - ./ros2_ws:/ros2_ws
+    working_dir: /ros2_ws
+    command: >
+      bash -c "source /opt/ros/humble/setup.bash &&
+               colcon build --symlink-install &&
+               source install/setup.bash &&
+               ros2 launch carrito_sim sala.launch.py piloto:=${PILOTO:-regla} modelo:=${MODELO:-qwen3-vl:4b-instruct} gui:=${GUI:-true}"
+
+  # Carrito real: el ESP32 se conecta por micro-ROS (UDP 8888) y la cámara se lee por HTTP
+  agente:
+    profiles: [real]
+    image: microros/micro-ros-agent:humble
+    container_name: uros-agent
+    network_mode: host
+    command: udp4 --port 8888
+
+  real:
+    profiles: [real]
+    image: hands-on-workshop-turtlebot-3-simulation-in-gazebo-ros2_humble_gazebo:latest
+    container_name: real-carrito
+    network_mode: host
+    user: "1000:1000"
+    environment:
+      HOME: /tmp
+    volumes:
+      - ./ros2_ws:/ros2_ws
+    working_dir: /ros2_ws
+    command: >
+      bash -c "source /opt/ros/humble/setup.bash &&
+               colcon build --symlink-install &&
+               source install/setup.bash &&
+               ros2 launch carrito_sim real.launch.py piloto:=${PILOTO:-ninguno} modelo:=${MODELO:-qwen3-vl:4b-instruct} url:=${CAMARA_URL:-http://10.67.6.252/capture}"
+
+volumes:
+  ollama:
