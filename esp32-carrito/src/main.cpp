@@ -16,6 +16,7 @@
 #define RCOK(fn) { rcl_ret_t rc = fn; if (rc != RCL_RET_OK) { Serial.printf("Fallo en linea %d: %d\n", __LINE__, (int)rc); return false; } }
 #define PING_MS 1000     // con el agente conectado, se le hace ping cada segundo
 #define PING_FALLOS 3    // fallos seguidos para darlo por caído: un ping perdido en el hotspot no basta
+#define PING_ESPERA_MS 250  // el hotspot tiene picos de 200-600 ms: con 100 ms reconectaba cada ~40 s sin caída real
 
 // SD sin tarjeta: 13/14/15/2 son de la microSD. IN4 en GPIO2 para que el flash (GPIO4) no prenda con los motores.
 const uint8_t IN_PINS[4] = {13, 14, 15, 2};  // IN1, IN2, IN3, IN4
@@ -203,7 +204,7 @@ void atender_agente() {
     case CONECTADO:
       if (millis() - ultimo_ping >= PING_MS) {
         ultimo_ping = millis();
-        pings_fallidos = rmw_uros_ping_agent(100, 1) == RMW_RET_OK ? 0 : pings_fallidos + 1;
+        pings_fallidos = rmw_uros_ping_agent(PING_ESPERA_MS, 1) == RMW_RET_OK ? 0 : pings_fallidos + 1;
         if (pings_fallidos >= PING_FALLOS) {
           agente = DESCONECTADO;
           break;
