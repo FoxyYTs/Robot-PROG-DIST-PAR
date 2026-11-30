@@ -45,7 +45,7 @@ class Seguidor(Node):
         self.mision = Mision(self, 'regla')
         self.giro = DERECHA  # se alterna en cada evasión para probar los dos lados
         self.pub = self.create_publisher(UInt8, 'car/command', 10)
-        self.create_subscription(Point, 'car/pelota', self.pelota_cbk, 10)
+        self.create_subscription(Point, 'car/objetivo', self.pelota_cbk, 10)
         self.create_subscription(Range, 'car/distancia', self.distancia_cbk, qos_profile_sensor_data)
         self.create_timer(0.2, self.publicar)  # 5 Hz: el watchdog del puente frena a los 500 ms
 

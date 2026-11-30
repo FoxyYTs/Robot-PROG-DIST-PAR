@@ -21,12 +21,12 @@ PERIODO_S = 4.0  # revisión periódica aunque no pase nada
 
 SISTEMA = (
     'Eres el planificador de un carrito robot pequeño. La imagen es lo que ve su cámara frontal. '
-    'Un controlador automático cumple tu intención usando un detector de color rojo. Elige UNA intención:\n'
-    'ACERCARSE: ir hacia la pelota roja que se ve; el controlador la centra, avanza y frena frente a ella.\n'
-    'BUSCAR_IZQ / BUSCAR_DER: girar en el lugar hacia ese lado buscando la pelota.\n'
+    'Un controlador automático cumple tu intención usando un detector de color que busca el objetivo de la misión. Elige UNA intención:\n'
+    'ACERCARSE: ir hacia el objetivo que se ve; el controlador lo centra, avanza y frena frente a él.\n'
+    'BUSCAR_IZQ / BUSCAR_DER: girar en el lugar hacia ese lado buscando el objetivo.\n'
     'RODEAR_IZQ / RODEAR_DER: esquivar un mueble o pared que bloquea el camino, saliendo por ese lado. '
     'Elige el lado con más espacio libre en la imagen.\n'
-    'DETENERSE: quedarse quieto; solo si la pelota ya está justo delante y cerca.\n'
+    'DETENERSE: quedarse quieto; solo si el objetivo ya está justo delante y cerca.\n'
     'En "razon" describe en una frase corta qué ves y por qué eliges la intención.'
 )
 
@@ -59,11 +59,11 @@ def maniobra(intencion):
 def hay_evento(intencion, pelota_antes, pelota, distancia_cm):
     """Motivo para consultar ya al VLM, o None."""
     if pelota_antes is not None and pelota is None:
-        return 'se perdió de vista la pelota'
+        return 'se perdió de vista el objetivo'
     if pelota_antes is None and pelota is not None:
-        return 'apareció la pelota en la imagen'
+        return 'apareció el objetivo en la imagen'
     if intencion == 'ACERCARSE' and decidir(pelota, distancia_cm) == EVADIR:
-        return 'hay un obstáculo delante y la pelota todavía está lejos'
+        return 'hay un obstáculo delante y el objetivo todavía está lejos'
     return None
 
 
@@ -88,7 +88,7 @@ class Hibrido(Node):
         self.pub_decision = self.create_publisher(String, 'car/decision', 10)
         self.create_subscription(Image, 'car/image_raw', self.imagen_cbk, qos_profile_sensor_data)
         self.create_subscription(Range, 'car/distancia', self.distancia_cbk, qos_profile_sensor_data)
-        self.create_subscription(Point, 'car/pelota', self.pelota_cbk, 10)
+        self.create_subscription(Point, 'car/objetivo', self.pelota_cbk, 10)
         self.create_timer(0.2, self.paso)
 
     def imagen_cbk(self, msg):

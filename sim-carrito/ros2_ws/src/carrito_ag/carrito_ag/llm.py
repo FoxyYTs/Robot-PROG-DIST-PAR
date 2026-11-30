@@ -12,7 +12,13 @@ MODELO = os.environ.get('GROQ_MODEL', 'qwen/qwen3.8-27b')
 ACCIONES = ['ALTO', 'ADELANTE', 'ATRAS', 'IZQUIERDA', 'DERECHA']  # índice = código de /car/command
 TIPOS = ['MOVER', 'MISION', 'ALTO', 'NINGUNA']
 # objetivo → cómo se le describe a los pilotos VLM/VLA
-OBJETIVOS = {'pelota_roja': 'busca la pelota roja y detente frente a ella, sin chocarla'}
+OBJETIVOS = {
+    'pelota_roja': 'busca la pelota roja y detente frente a ella, sin chocarla',
+    # La casa se marca con un poste de color por lugar (mismo tamaño que la pelota)
+    'bano': 've al baño: busca el poste azul y detente frente a él, sin chocarlo',
+    'dormitorio': 've al dormitorio: busca el poste verde y detente frente a él, sin chocarlo',
+    'sala': 've a la sala: busca el poste amarillo y detente frente a él, sin chocarlo',
+}
 SEG_MIN, SEG_MAX, SEG_DEFECTO = 0.2, 3.0, 1.0
 
 SISTEMA = (
@@ -23,6 +29,11 @@ SISTEMA = (
     '"accion": solo si tipo es MOVER: ADELANTE, ATRAS, IZQUIERDA o DERECHA.\n'
     f'"segundos": solo si tipo es MOVER: duración entre {SEG_MIN} y {SEG_MAX}; si no la dicen, {SEG_DEFECTO}.\n'
     f'"objetivo": solo si tipo es MISION: uno de {", ".join(OBJETIVOS)}.\n'
+    'La casa tiene tres lugares. Si el usuario cuenta lo que va a hacer, es una MISION al lugar donde se hace:\n'
+    'bano: aseo e higiene (ducharse, cepillarse, lavarse las manos, ir al inodoro, maquillarse).\n'
+    'dormitorio: dormir, descansar en la cama, cambiarse de ropa, tomar una siesta.\n'
+    'sala: ver televisión, recibir visitas, sentarse en el sofá, jugar videojuegos.\n'
+    'Si la actividad no encaja en ningún lugar, tipo es NINGUNA.\n'
     'Responde solo el JSON.'
 )
 

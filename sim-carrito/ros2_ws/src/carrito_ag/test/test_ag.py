@@ -47,3 +47,9 @@ def test_arbitro():
     assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', (9, 0.9)) == 0  # código desconocido
     assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', None) == 0
     assert orden_arbitrada('ALTO', 1.0, 5.0, 'ADELANTE', (1, 0.9)) == 0
+
+
+def test_objetivos_casa():
+    for lugar in ('bano', 'dormitorio', 'sala'):
+        i = validar(f'{{"tipo": "MISION", "objetivo": "{lugar}", "razon": "x"}}')
+        assert (i['tipo'], i['objetivo']) == ('MISION', lugar)

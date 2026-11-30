@@ -58,7 +58,13 @@
             <option value="vlm">VLM (intención)</option>
             <option value="vla">VLA (acción)</option>
           </select>
-          <button @click="mision('pelota_roja')">Buscar pelota roja</button>
+          <select v-model="objetivo" aria-label="Objetivo">
+            <option value="pelota_roja">pelota roja</option>
+            <option value="bano">baño (azul)</option>
+            <option value="dormitorio">dormitorio (verde)</option>
+            <option value="sala">sala (amarillo)</option>
+          </select>
+          <button @click="mision(objetivo)">Ir</button>
         </div>
       </div>
       <p v-if="error" class="error">{{ error }}</p>
@@ -101,6 +107,7 @@ const texto = ref('')
 const pensando = ref(false)
 const intencion = ref(null)
 const estrategia = ref('regla')
+const objetivo = ref('pelota_roja')
 const decisiones = ref([])
 const historial = ref([])
 const error = ref('')

@@ -4,7 +4,7 @@ import numpy as np
 import cv2
 
 from carrito_sim.camara_esp32 import jpeg_a_bgr
-from carrito_sim.detector import buscar_pelota
+from carrito_sim.detector import buscar_objetivo
 from carrito_sim.puente import SIN_ECO, distancia_cm, orden_efectiva
 from carrito_sim.seguidor import ADELANTE, ALTO, DERECHA, EVADIR, IZQUIERDA, decidir
 
@@ -26,9 +26,9 @@ def test_orden_efectiva():
 
 def test_buscar_pelota():
     img = np.full((240, 320, 3), 200, np.uint8)
-    assert buscar_pelota(img) is None
+    assert buscar_objetivo(img) is None
     cv2.circle(img, (240, 120), 20, (0, 0, 230), -1)  # BGR rojo, a la derecha
-    x, area, _ = buscar_pelota(img)
+    x, area, _ = buscar_objetivo(img)
     assert abs(x - 0.5) < 0.05
     assert abs(area - math.pi * 20 ** 2 / (240 * 320)) < 0.005
 
@@ -50,3 +50,19 @@ def test_jpeg_a_bgr():
     assert bgr.shape == (240, 320, 3)
     assert bgr[120, 40, 2] > 200 and bgr[120, 280, 2] < 30
     assert jpeg_a_bgr(b'no es jpeg') is None
+
+
+def test_colores_casa():
+    """Cada marca se encuentra solo con su objetivo; la pared beige, el sofá y la madera no cuentan."""
+    marcas = {'bano': (230, 50, 13), 'dormitorio': (25, 204, 13), 'sala': (13, 217, 242), 'pelota_roja': (13, 13, 230)}  # BGR
+    fondo = np.full((240, 320, 3), (191, 222, 230), np.uint8)  # pared beige
+    cv2.rectangle(fondo, (0, 200), (320, 240), (127, 89, 77), -1)  # sofá azul grisáceo
+    cv2.rectangle(fondo, (0, 0), (60, 60), (56, 92, 128), -1)      # mueble de madera
+    for objetivo in marcas:
+        assert buscar_objetivo(fondo, objetivo) is None, objetivo
+    for nombre, bgr in marcas.items():
+        img = fondo.copy()
+        cv2.circle(img, (80, 120), 20, bgr, -1)
+        for objetivo in marcas:
+            r = buscar_objetivo(img, objetivo)
+            assert (r is not None) == (objetivo == nombre), (nombre, objetivo)
