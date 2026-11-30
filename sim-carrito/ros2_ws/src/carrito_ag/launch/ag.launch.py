@@ -8,7 +8,9 @@ from launch_ros.actions import Node
 
 def generate_launch_description():
     sim_time = {'use_sim_time': LaunchConfiguration('use_sim_time')}
-    modelo = {'modelo': LaunchConfiguration('modelo')}
+    # 20 s y no 10: la primera consulta carga el modelo (~10 s) y, si vence, Ollama la sigue procesando
+    # y encola la siguiente, que también vence (cascada vista el 30-nov con la sim corriendo)
+    modelo = {'modelo': LaunchConfiguration('modelo'), 'timeout': 20.0}
 
     def piloto(paquete, ejecutable, estrategia, extra=()):
         return Node(package=paquete, executable=ejecutable, output='screen',

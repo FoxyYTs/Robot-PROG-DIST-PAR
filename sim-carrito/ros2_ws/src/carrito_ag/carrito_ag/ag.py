@@ -1,24 +1,32 @@
 """Agente central (AG): único nodo que publica /car/command.
 
-Recibe órdenes de texto (por ahora el tópico /ag/orden; en F2 también GraphQL), las interpreta con el LLM
+Recibe órdenes de texto (tópico /ag/orden o GraphQL en :8000/graphql), las interpreta con el LLM
 y decide qué se publica a 5 Hz: un movimiento directo con duración, la propuesta del piloto activo
 (regla, vlm o vla) durante una misión, o ALTO.
 """
+import base64
 import json
 import math
 import os
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+import cv2
+import uvicorn
+from cv_bridge import CvBridge
 
 import rclpy
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import Range
+from sensor_msgs.msg import Image, Range
 from std_msgs.msg import String, UInt8
 
 from carrito_ag.llm import ACCIONES, OBJETIVOS, interpretar
+from carrito_ag.registro import Registro
 
 ESTRATEGIAS = ['regla', 'vlm', 'vla']  # regla = seguidor.py, vlm = hibrido.py, vla = piloto.py
 SILENCIO_S = 0.5  # propuesta más vieja que esto no cuenta: igual que el watchdog del firmware
@@ -52,6 +60,11 @@ class Agente(Node):
         self.codigo = 0
         self.distancia_cm = None
         self.ultima_intencion = None
+        self.imagen = None
+        self.bridge = CvBridge()
+        self.decisiones = deque(maxlen=100)
+        self.n_decision = 0
+        self.registro = Registro(log=self.get_logger())
         self.pub_cmd = self.create_publisher(UInt8, 'car/command', 10)
         self.pub_mision = self.create_publisher(String, 'ag/mision', 10)
         self.pub_estado = self.create_publisher(String, 'ag/estado', 10)
@@ -60,6 +73,8 @@ class Agente(Node):
             self.create_subscription(UInt8, f'ag/propuesta/{nombre}',
                                      lambda m, n=nombre: self.propuesta_cbk(n, m.data), qos_profile_sensor_data)
         self.create_subscription(Range, 'car/distancia', self.distancia_cbk, qos_profile_sensor_data)
+        self.create_subscription(Image, 'car/image_raw', self.imagen_cbk, qos_profile_sensor_data)
+        self.create_subscription(String, 'car/decision', self.decision_cbk, 10)
         self.create_timer(0.2, self.arbitrar)  # 5 Hz: el watchdog del carrito frena a los 500 ms
         self.create_timer(1.0, self.anunciar_mision)  # se repite para los pilotos que arrancan tarde
         if not self.api_key:
@@ -75,6 +90,7 @@ class Agente(Node):
         i = interpretar(frase, self.api_key)
         self.get_logger().info(f'LLM → {i}')
         self.ultima_intencion = {'frase': frase, **i}
+        self.registro.guardar('orden', self.ultima_intencion)
         if i['tipo'] == 'MOVER':
             self.mover(i['accion'], i['segundos'])
         elif i['tipo'] == 'MISION':
@@ -87,7 +103,9 @@ class Agente(Node):
     def mover(self, accion, segundos):
         with self.lock:
             self.modo, self.accion, self.hasta, self.mision = 'MOVER', accion, time.monotonic() + segundos, None
+        self.registro.guardar('mover', {'accion': accion, 'segundos': segundos})
         self.anunciar_mision()
+        self.arbitrar()  # sin esperar el siguiente tick de 200 ms
 
     def iniciar_mision(self, objetivo, estrategia=None):
         estrategia = estrategia or self.get_parameter('estrategia').value
@@ -98,19 +116,54 @@ class Agente(Node):
             self.modo = 'MISION'
             self.mision = {'objetivo': objetivo, 'estrategia': estrategia, 'mision': OBJETIVOS[objetivo]}
         self.get_logger().info(f'Misión {objetivo} con {estrategia}')
+        self.registro.guardar('mision', self.mision)
         self.anunciar_mision()
+        self.arbitrar()
 
     def detener(self):
         with self.lock:
             self.modo, self.accion, self.mision = 'ALTO', 'ALTO', None
+        self.registro.guardar('detener', {})
         self.anunciar_mision()
+        self.arbitrar()
 
     def estado(self):
         return {'modo': self.modo, 'orden': ACCIONES[self.codigo], 'codigo': self.codigo,
                 'binario': binario(self.codigo), 'distancia_cm': self.distancia_cm, 'mision': self.mision,
+                'estrategia': self.get_parameter('estrategia').value,
                 'intencion': self.ultima_intencion}
 
+    def foto_b64(self):
+        msg = self.imagen
+        if msg is None:
+            return None
+        ok, jpg = cv2.imencode('.jpg', self.bridge.imgmsg_to_cv2(msg, 'bgr8'), [cv2.IMWRITE_JPEG_QUALITY, 80])
+        return base64.b64encode(jpg.tobytes()).decode() if ok else None
+
+    def ultima_decision(self):
+        return self.n_decision
+
+    def decisiones_desde(self, n):
+        return [d for d in list(self.decisiones) if d['n'] > n]
+
     # --- ROS ---
+    def imagen_cbk(self, msg):
+        self.imagen = msg
+
+    def decision_cbk(self, msg):
+        try:
+            d = json.loads(msg.data)
+        except json.JSONDecodeError:
+            return
+        mision = self.mision
+        self.n_decision += 1
+        dec = {'n': self.n_decision, 'ts': datetime.now(timezone.utc).isoformat(),
+               'fuente': mision['estrategia'] if mision else '?', 'accion': str(d.get('accion', '')),
+               'razon': str(d.get('razon', '')), 'latencia': float(d.get('latencia', 0)),
+               'valida': bool(d.get('valida', False))}
+        self.decisiones.append(dec)
+        self.registro.guardar('decision', dec)
+
     def propuesta_cbk(self, nombre, codigo):
         self.propuestas[nombre] = (codigo, time.monotonic())
 
@@ -127,11 +180,11 @@ class Agente(Node):
                 self.modo, self.accion = 'ALTO', 'ALTO'
             propuesta = self.propuestas.get(self.mision['estrategia']) if self.mision else None
             codigo = orden_arbitrada(self.modo, time.monotonic(), self.hasta, self.accion, propuesta)
-        if codigo != self.codigo:
-            self.get_logger().info(f'{ACCIONES[codigo]} ({codigo} = {binario(codigo)})')
-            self.codigo = codigo
-            self.pub_estado.publish(String(data=json.dumps(self.estado(), ensure_ascii=False)))
-        self.pub_cmd.publish(UInt8(data=codigo))
+            if codigo != self.codigo:
+                self.get_logger().info(f'{ACCIONES[codigo]} ({codigo} = {binario(codigo)})')
+                self.codigo = codigo
+                self.pub_estado.publish(String(data=json.dumps(self.estado(), ensure_ascii=False)))
+            self.pub_cmd.publish(UInt8(data=codigo))  # dentro del lock: el timer y la API pueden llamar a la vez
 
 
 def main(args=None):
@@ -139,6 +192,12 @@ def main(args=None):
     nodo = Agente()
     ejecutor = MultiThreadedExecutor()
     ejecutor.add_node(nodo)
+    from carrito_ag.api import crear_app  # aquí y no arriba: api.py importa de este módulo
+    # 127.0.0.1 por defecto: la API mueve el carrito y no tiene usuarios; el front la expone por su proxy
+    servidor = uvicorn.Server(uvicorn.Config(crear_app(nodo), host=os.environ.get('AG_HOST', '127.0.0.1'),
+                                             port=int(os.environ.get('AG_PORT', '8000')), log_level='warning'))
+    threading.Thread(target=servidor.run, daemon=True).start()
+    nodo.get_logger().info('GraphQL en http://%s:%s/graphql' % (servidor.config.host, servidor.config.port))
     try:
         ejecutor.spin()
     except KeyboardInterrupt:

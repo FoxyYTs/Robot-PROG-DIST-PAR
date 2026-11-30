@@ -1,5 +1,5 @@
 # Imagen del taller TurtleBot3 (ROS 2 Humble + Gazebo Fortress + ros_gz), ya construida en este PC.
-# ollama corre siempre; la simulación va en el perfil "sim" y el carrito real en "real"
+# ollama y mongo corren siempre; el AG sirve GraphQL en http://127.0.0.1:8000/graphql; la simulación va en el perfil "sim" y el carrito real en "real"
 services:
   ollama:
     image: ollama/ollama:0.40.14
@@ -19,9 +19,18 @@ services:
               count: all
               capabilities: [gpu]
 
+  # Historial del AG; solo escucha en este PC
+  mongo:
+    image: mongo:7
+    container_name: mongo-carrito
+    ports: ["127.0.0.1:27017:27017"]
+    volumes:
+      - mongo:/data/db
+
   sim:
     profiles: [sim]
-    image: hands-on-workshop-turtlebot-3-simulation-in-gazebo-ros2_humble_gazebo:latest
+    build: .  # imagen del taller + GraphQL y pymongo para el AG
+    image: carrito-ros:latest
     container_name: sim-carrito
     network_mode: host
     user: "1000:1000"
@@ -56,7 +65,8 @@ services:
 
   real:
     profiles: [real]
-    image: hands-on-workshop-turtlebot-3-simulation-in-gazebo-ros2_humble_gazebo:latest
+    build: .
+    image: carrito-ros:latest
     container_name: real-carrito
     network_mode: host
     user: "1000:1000"
@@ -74,3 +84,4 @@ services:
 
 volumes:
   ollama:
+  mongo:

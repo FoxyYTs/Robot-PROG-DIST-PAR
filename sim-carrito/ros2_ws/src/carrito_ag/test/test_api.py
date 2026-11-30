@@ -1,0 +1,67 @@
+import asyncio
+from concurrent.futures import Future
+
+from carrito_ag.api import crear_schema
+
+
+class AgFalso:
+    """Lo mínimo que la API usa del nodo, sin ROS."""
+    def __init__(self):
+        self.llamadas = []
+        self.registro = self
+        self.mision = None
+
+    def estado(self):
+        return {'modo': 'ALTO', 'orden': 'ALTO', 'codigo': 0, 'binario': '000', 'distancia_cm': None,
+                'estrategia': 'regla', 'mision': self.mision, 'intencion': None}
+
+    def historial(self, limite):
+        return [{'ts': '2026-11-30T00:00:00+00:00', 'tipo': 'detener', 'datos': {}}][:limite]
+
+    def foto_b64(self):
+        return None
+
+    def ordenar(self, texto):
+        f = Future()
+        f.set_result({'tipo': 'MOVER', 'accion': 'ADELANTE', 'segundos': 1.0, 'objetivo': None, 'razon': 'ok'})
+        return f
+
+    def mover(self, accion, segundos):
+        self.llamadas.append(('mover', accion, segundos))
+
+    def iniciar_mision(self, objetivo, estrategia):
+        self.llamadas.append(('mision', objetivo, estrategia))
+        self.mision = {'objetivo': objetivo, 'estrategia': estrategia or 'regla', 'mision': 'x'}
+
+    def detener(self):
+        self.llamadas.append(('detener',))
+
+
+def correr(schema, q):
+    return asyncio.run(schema.execute(q))
+
+
+def test_estado_e_historial():
+    r = correr(crear_schema(AgFalso()), '{ estado { binario distanciaCm } historial(limite: 5) { tipo } foto }')
+    assert r.errors is None
+    assert r.data == {'estado': {'binario': '000', 'distanciaCm': None}, 'historial': [{'tipo': 'detener'}], 'foto': None}
+
+
+def test_mutaciones_validan():
+    ag = AgFalso()
+    s = crear_schema(ag)
+    assert correr(s, 'mutation { mover(accion: "DERECHA", segundos: 99) { modo } }').errors is None
+    assert ag.llamadas[-1] == ('mover', 'DERECHA', 3.0)  # segundos acotados
+    for malo in ['mutation { mover(accion: "ALTO") { modo } }',
+                 'mutation { iniciarMision(objetivo: "cocina") { modo } }',
+                 'mutation { iniciarMision(objetivo: "pelota_roja", estrategia: "magia") { modo } }',
+                 'mutation { ordenar(texto: "  ") { tipo } }']:
+        assert correr(s, malo).errors, malo
+    r = correr(s, 'mutation { iniciarMision(objetivo: "pelota_roja", estrategia: "vla") { mision { estrategia } } }')
+    assert r.data['iniciarMision']['mision']['estrategia'] == 'vla'
+    assert correr(s, 'mutation { detener { binario } }').data['detener']['binario'] == '000'
+
+
+def test_ordenar():
+    r = correr(crear_schema(AgFalso()), 'mutation { ordenar(texto: "avanza") { frase tipo accion } }')
+    assert r.data['ordenar'] == {'frase': 'avanza', 'tipo': 'MOVER', 'accion': 'ADELANTE'}
