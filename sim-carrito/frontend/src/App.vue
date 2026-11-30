@@ -13,7 +13,7 @@
       <div class="marco">
         <img v-if="foto" :src="foto" alt="Cámara del carrito" />
         <p v-else class="vacio">Sin imagen</p>
-        <span class="dist">{{ estado?.distanciaCm != null ? `${estado.distanciaCm} cm` : 'libre' }}</span>
+        <span class="dist">{{ !estado ? '—' : estado.distanciaCm != null ? `${estado.distanciaCm} cm` : 'libre' }}</span>
       </div>
       <div class="orden">
         <div>
