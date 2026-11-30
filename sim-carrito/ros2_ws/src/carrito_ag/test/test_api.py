@@ -65,3 +65,25 @@ def test_mutaciones_validan():
 def test_ordenar():
     r = correr(crear_schema(AgFalso()), 'mutation { ordenar(texto: "avanza") { frase tipo accion } }')
     assert r.data['ordenar'] == {'frase': 'avanza', 'tipo': 'MOVER', 'accion': 'ADELANTE'}
+
+
+def test_origenes():
+    from carrito_ag.api import SoloOrigenes
+    llamadas = []
+
+    async def app(scope, receive, send):
+        llamadas.append('app')
+
+    async def send(msg):
+        llamadas.append(msg['type'])
+
+    filtro = SoloOrigenes(app, ['http://localhost:8081'])
+    for origen, esperado in [(b'http://localhost:8081', 'app'), (None, 'app'),
+                             (b'http://malo.example', 'websocket.close')]:
+        llamadas.clear()
+        headers = [(b'origin', origen)] if origen else []
+        asyncio.run(filtro({'type': 'websocket', 'headers': headers}, None, send))
+        assert llamadas[0] == esperado
+    llamadas.clear()
+    asyncio.run(filtro({'type': 'http', 'headers': [(b'origin', b'http://malo.example')]}, None, send))
+    assert llamadas[0] == 'http.response.start'

@@ -1,9 +1,11 @@
 """API GraphQL del AG (Strawberry sobre FastAPI). Corre en el mismo proceso que el nodo ROS 2."""
 import asyncio
+import os
 from typing import AsyncGenerator, List, Optional
 
 import strawberry
 from fastapi import FastAPI
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from strawberry.fastapi import GraphQLRouter
 from strawberry.scalars import JSON
 
@@ -134,7 +136,34 @@ def crear_schema(ag):
     return strawberry.Schema(Query, Mutation, Subscription)
 
 
+# Una página web abierta en este mismo PC no debe poder mover el carrito: TrustedHost frena el DNS rebinding
+# y SoloOrigenes los WebSocket/POST de otros sitios (el WebSocket no pasa por CORS).
+HOSTS = os.environ.get('AG_HOSTS', '127.0.0.1,localhost').split(',')
+ORIGENES = os.environ.get('AG_ORIGENES', 'http://localhost:8081,http://127.0.0.1:8081,'
+                                         'http://localhost:8000,http://127.0.0.1:8000').split(',')
+
+
+class SoloOrigenes:
+    """Rechaza peticiones de navegador cuyo Origin no esté en la lista. Sin Origin (curl, scripts locales) pasan."""
+    def __init__(self, app, origenes):
+        self.app, self.origenes = app, set(origenes)
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] in ('http', 'websocket'):
+            origen = dict(scope['headers']).get(b'origin', b'').decode()
+            if origen and origen not in self.origenes:
+                if scope['type'] == 'websocket':
+                    await send({'type': 'websocket.close', 'code': 1008})
+                else:
+                    await send({'type': 'http.response.start', 'status': 403, 'headers': []})
+                    await send({'type': 'http.response.body', 'body': b'Origin no permitido'})
+                return
+        await self.app(scope, receive, send)
+
+
 def crear_app(ag):
     app = FastAPI(title='Carrito AG')
     app.include_router(GraphQLRouter(crear_schema(ag)), prefix='/graphql')
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
+    app.add_middleware(SoloOrigenes, origenes=ORIGENES)
     return app
