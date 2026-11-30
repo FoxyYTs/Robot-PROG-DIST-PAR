@@ -13,8 +13,8 @@ def generate_launch_description():
     mundo = os.path.join(get_package_share_directory('carrito_sim'), 'worlds', 'sala.sdf')
     sim = {'use_sim_time': True}
     return LaunchDescription([
-        DeclareLaunchArgument('piloto', default_value='regla',
-                              description='regla | vlm | hibrido | ninguno (ninguno = manejo a mano con /car/command)'),
+        DeclareLaunchArgument('piloto', default_value='ag',
+                              description='ag | regla | vlm | hibrido | ninguno (ag = el agente elige; los demás, un piloto suelto para evaluar) (ninguno = manejo a mano con /car/command)'),
         DeclareLaunchArgument('modelo', default_value='qwen3-vl:4b-instruct', description='modelo de Ollama'),
         DeclareLaunchArgument('gui', default_value='true', description='false = solo el servidor (evaluaciones)'),
         IncludeLaunchDescription(
@@ -39,4 +39,9 @@ def generate_launch_description():
         Node(package='carrito_vlm', executable='hibrido', output='screen',
              parameters=[{'modelo': LaunchConfiguration('modelo')}],
              condition=LaunchConfigurationEquals('piloto', 'hibrido')),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(os.path.join(
+                get_package_share_directory('carrito_ag'), 'launch', 'ag.launch.py')),
+            launch_arguments={'modelo': LaunchConfiguration('modelo'), 'use_sim_time': 'true'}.items(),
+            condition=LaunchConfigurationEquals('piloto', 'ag')),
     ])

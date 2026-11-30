@@ -13,6 +13,7 @@ from sensor_msgs.msg import Image, Range
 from std_msgs.msg import String, UInt8
 
 from carrito_sim.seguidor import ALTO, DERECHA, EVADIR, IZQUIERDA, MANIOBRA, decidir
+from carrito_sim.mision import Mision
 from carrito_vlm.vlm import SIN_ECO, consultar, jpeg_b64, texto_distancia
 
 INTENCIONES = ['ACERCARSE', 'BUSCAR_IZQ', 'BUSCAR_DER', 'RODEAR_IZQ', 'RODEAR_DER', 'DETENERSE']
@@ -82,6 +83,7 @@ class Hibrido(Node):
         self.consultando = False
         self.esperando = False  # tras un evento se frena hasta que el VLM responda
         self.ultima_consulta = 0.0
+        self.mision = Mision(self, 'vlm')
         self.pub = self.create_publisher(UInt8, 'car/command', 10)
         self.pub_decision = self.create_publisher(String, 'car/decision', 10)
         self.create_subscription(Image, 'car/image_raw', self.imagen_cbk, qos_profile_sensor_data)
@@ -111,7 +113,7 @@ class Hibrido(Node):
         bgr = self.bridge.imgmsg_to_cv2(self.imagen, 'bgr8')
         intencion, razon, segundos = consultar(
             self.get_parameter('modelo').value, SISTEMA,
-            armar_prompt(self.get_parameter('mision').value, evento, self.intencion, distancia),
+            armar_prompt(self.mision.texto or self.get_parameter('mision').value, evento, self.intencion, distancia),
             jpeg_b64(bgr), 'intencion', INTENCIONES, self.get_parameter('timeout').value)
         self.pub_decision.publish(String(data=json.dumps(
             {'accion': intencion or 'DETENERSE', 'razon': razon, 'latencia': round(segundos, 2),
@@ -130,6 +132,9 @@ class Hibrido(Node):
         self.consultando = False
 
     def paso(self):
+        if not self.mision.activa:
+            self.intencion, self.maniobra, self.ultima_consulta = 'DETENERSE', [], 0.0
+            return
         if self.maniobra:
             cmd = self.maniobra.pop(0)
             if not self.maniobra:

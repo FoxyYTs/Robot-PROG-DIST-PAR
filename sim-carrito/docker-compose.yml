@@ -33,6 +33,7 @@ services:
       IGN_IP: 127.0.0.1
       # El usuario 1000 no tiene nombre en el contenedor y la partición por defecto (host:usuario) no se resuelve
       IGN_PARTITION: carrito
+      GROQ_API_KEY: ${GROQ_API_KEY:-}  # en .env (ignorado por git)
     devices:
       - /dev/dri:/dev/dri
     volumes:
@@ -43,7 +44,7 @@ services:
       bash -c "source /opt/ros/humble/setup.bash &&
                colcon build --symlink-install &&
                source install/setup.bash &&
-               ros2 launch carrito_sim sala.launch.py piloto:=${PILOTO:-regla} modelo:=${MODELO:-qwen3-vl:4b-instruct} gui:=${GUI:-true}"
+               ros2 launch carrito_sim sala.launch.py piloto:=${PILOTO:-ag} modelo:=${MODELO:-qwen3-vl:4b-instruct} gui:=${GUI:-true}"
 
   # Carrito real: el ESP32 se conecta por micro-ROS (UDP 8888) y la cámara se lee por HTTP
   agente:
@@ -61,6 +62,7 @@ services:
     user: "1000:1000"
     environment:
       HOME: /tmp
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
     volumes:
       - ./ros2_ws:/ros2_ws
     working_dir: /ros2_ws
@@ -68,7 +70,7 @@ services:
       bash -c "source /opt/ros/humble/setup.bash &&
                colcon build --symlink-install &&
                source install/setup.bash &&
-               ros2 launch carrito_sim real.launch.py piloto:=${PILOTO:-ninguno} modelo:=${MODELO:-qwen3-vl:4b-instruct} url:=${CAMARA_URL:-http://10.67.6.252/capture}"
+               ros2 launch carrito_sim real.launch.py piloto:=${PILOTO:-ag} modelo:=${MODELO:-qwen3-vl:4b-instruct} url:=${CAMARA_URL:-http://10.67.6.252/capture}"
 
 volumes:
   ollama:

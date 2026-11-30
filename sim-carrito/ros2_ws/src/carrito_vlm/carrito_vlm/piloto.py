@@ -11,6 +11,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, Range
 from std_msgs.msg import String, UInt8
 
+from carrito_sim.mision import Mision
 from carrito_vlm.vlm import SIN_ECO, consultar, jpeg_b64, texto_distancia
 
 ACCIONES = ['ALTO', 'ADELANTE', 'ATRAS', 'IZQUIERDA', 'DERECHA']  # índice = código de /car/command
@@ -56,6 +57,7 @@ class Piloto(Node):
         self.distancia = SIN_ECO
         self.orden = 0
         self.historial = []
+        self.mision = Mision(self, 'vla')
         self.pub = self.create_publisher(UInt8, 'car/command', 10)
         self.pub_decision = self.create_publisher(String, 'car/decision', 10)
         self.create_subscription(Image, 'car/image_raw', self.imagen_cbk, qos_profile_sensor_data)
@@ -73,6 +75,8 @@ class Piloto(Node):
         self.distancia = msg.range * 100 if math.isfinite(msg.range) else SIN_ECO
 
     def publicar(self):
+        if not self.mision.activa:
+            return
         self.pub.publish(UInt8(data=self.orden))
 
     def ciclo(self):
@@ -80,12 +84,15 @@ class Piloto(Node):
         while rclpy.ok():
             self.orden = 0
             time.sleep(0.4)  # que el carrito se asiente y llegue una foto sin movimiento
+            if not self.mision.activa:
+                self.historial = []
+                continue
             if self.imagen is None:
                 continue
             bgr = self.bridge.imgmsg_to_cv2(self.imagen, 'bgr8')
             distancia = self.distancia
             accion, razon, segundos = consultar(
-                self.p('modelo'), SISTEMA, armar_prompt(self.p('mision'), distancia, self.historial),
+                self.p('modelo'), SISTEMA, armar_prompt(self.mision.texto or self.p('mision'), distancia, self.historial),
                 jpeg_b64(bgr), 'accion', ACCIONES, self.p('timeout'))
             self.pub_decision.publish(String(data=json.dumps(
                 {'accion': accion or 'ALTO', 'razon': razon, 'latencia': round(segundos, 2),

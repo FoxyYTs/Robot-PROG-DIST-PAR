@@ -1,0 +1,85 @@
+"""LLM del AG: frase del usuario → intención de una lista cerrada. Nunca mueve el carrito por sí mismo."""
+import json
+import os
+import re
+import urllib.request
+
+# Cualquier API compatible con OpenAI; p. ej. Ollama local: LLM_URL=http://127.0.0.1:11434/v1/chat/completions
+GROQ_URL = os.environ.get('LLM_URL', 'https://api.groq.com/openai/v1/chat/completions')
+MODELO = os.environ.get('GROQ_MODEL', 'llama-3.3-70b-versatile')
+
+ACCIONES = ['ALTO', 'ADELANTE', 'ATRAS', 'IZQUIERDA', 'DERECHA']  # índice = código de /car/command
+TIPOS = ['MOVER', 'MISION', 'ALTO', 'NINGUNA']
+# objetivo → cómo se le describe a los pilotos VLM/VLA
+OBJETIVOS = {'pelota_roja': 'busca la pelota roja y detente frente a ella, sin chocarla'}
+SEG_MIN, SEG_MAX, SEG_DEFECTO = 0.2, 3.0, 1.0
+
+SISTEMA = (
+    'Eres el intérprete de órdenes de un carrito robot. Conviertes la frase del usuario en JSON con estas claves:\n'
+    '"razon": una frase corta con lo que entendiste.\n'
+    '"tipo": MOVER (movimiento directo), MISION (una tarea que requiere mirar con la cámara), '
+    'ALTO (detenerse) o NINGUNA (la frase no es una orden para el carrito).\n'
+    '"accion": solo si tipo es MOVER: ADELANTE, ATRAS, IZQUIERDA o DERECHA.\n'
+    f'"segundos": solo si tipo es MOVER: duración entre {SEG_MIN} y {SEG_MAX}; si no la dicen, {SEG_DEFECTO}.\n'
+    f'"objetivo": solo si tipo es MISION: uno de {", ".join(OBJETIVOS)}.\n'
+    'Responde solo el JSON.'
+)
+
+
+def alto(motivo):
+    return {'tipo': 'ALTO', 'accion': 'ALTO', 'segundos': 0.0, 'objetivo': None, 'razon': motivo}
+
+
+def validar(texto):
+    """Respuesta cruda del LLM → intención válida. Cualquier cosa rara se convierte en ALTO."""
+    m = re.search(r'\{.*\}', texto or '', re.S)
+    if not m:
+        return alto('el LLM no devolvió JSON')
+    try:
+        d = json.loads(m.group(0))
+    except json.JSONDecodeError:
+        return alto('JSON inválido')
+    if not isinstance(d, dict):
+        return alto('JSON inválido')
+    razon = str(d.get('razon', ''))
+    tipo = str(d.get('tipo', '')).strip().upper()
+    if tipo not in TIPOS:
+        return alto(f'tipo desconocido: {tipo!r}')
+    if tipo == 'MOVER':
+        accion = str(d.get('accion', '')).strip().upper()
+        if accion not in ACCIONES[1:]:
+            return alto(f'acción desconocida: {accion!r}')
+        try:
+            seg = float(d.get('segundos', SEG_DEFECTO))
+        except (TypeError, ValueError):
+            seg = SEG_DEFECTO
+        seg = min(max(seg, SEG_MIN), SEG_MAX) if seg == seg else SEG_DEFECTO  # seg == seg descarta NaN
+        return {'tipo': tipo, 'accion': accion, 'segundos': seg, 'objetivo': None, 'razon': razon}
+    if tipo == 'MISION':
+        objetivo = str(d.get('objetivo', '')).strip().lower()
+        if objetivo not in OBJETIVOS:
+            return alto(f'objetivo desconocido: {objetivo!r}')
+        return {'tipo': tipo, 'accion': None, 'segundos': 0.0, 'objetivo': objetivo, 'razon': razon}
+    return {**alto(razon), 'tipo': tipo}  # ALTO o NINGUNA: el carrito se queda quieto
+
+
+def interpretar(frase, api_key, timeout=10):
+    """Llama a Groq y devuelve la intención validada. Nunca lanza excepción: si algo falla, ALTO."""
+    if not api_key:
+        return alto('falta GROQ_API_KEY')
+    cuerpo = json.dumps({
+        'model': MODELO,
+        'temperature': 0,
+        'max_tokens': 150,
+        'messages': [{'role': 'system', 'content': SISTEMA}, {'role': 'user', 'content': frase}],
+    }).encode()
+    peticion = urllib.request.Request(GROQ_URL, cuerpo, {
+        'Authorization': f'Bearer {api_key}',
+        'Content-Type': 'application/json',
+        'User-Agent': 'carrito-ag/0.1',  # Groq (Cloudflare) rechaza con 403 el User-Agent por defecto de urllib
+    })
+    try:
+        with urllib.request.urlopen(peticion, timeout=timeout) as r:
+            return validar(json.load(r)['choices'][0]['message']['content'])
+    except Exception as e:  # red, HTTP, cuota o respuesta rara
+        return alto(f'error del LLM: {e}')

@@ -8,6 +8,8 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Range
 from std_msgs.msg import UInt8
 
+from carrito_sim.mision import Mision
+
 ALTO, ADELANTE, ATRAS, IZQUIERDA, DERECHA = range(5)
 CENTRADA = 0.3       # |x| menor que esto cuenta como pelota al frente; mayor que un paso de giro (W·0,2 s) para no zigzaguear
 LLEGADA_CM = 25      # un poco antes del freno de 20 cm del puente
@@ -40,6 +42,7 @@ class Seguidor(Node):
         self.pelota = None
         self.distancia = 999
         self.maniobra = []
+        self.mision = Mision(self, 'regla')
         self.giro = DERECHA  # se alterna en cada evasión para probar los dos lados
         self.pub = self.create_publisher(UInt8, 'car/command', 10)
         self.create_subscription(Point, 'car/pelota', self.pelota_cbk, 10)
@@ -53,6 +56,9 @@ class Seguidor(Node):
         self.distancia = msg.range * 100 if math.isfinite(msg.range) else 999
 
     def publicar(self):
+        if not self.mision.activa:
+            self.maniobra = []
+            return
         if not self.maniobra:
             cmd = decidir(self.pelota, self.distancia)
             if cmd != EVADIR:

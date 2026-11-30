@@ -1,0 +1,49 @@
+from carrito_ag.ag import binario, orden_arbitrada
+from carrito_ag.llm import SEG_DEFECTO, SEG_MAX, SEG_MIN, interpretar, validar
+
+
+def test_mover():
+    i = validar('{"razon": "avanzar", "tipo": "mover", "accion": "adelante", "segundos": 2}')
+    assert (i['tipo'], i['accion'], i['segundos']) == ('MOVER', 'ADELANTE', 2.0)
+
+
+def test_segundos_acotados():
+    assert validar('{"tipo": "MOVER", "accion": "ATRAS", "segundos": 60}')['segundos'] == SEG_MAX
+    assert validar('{"tipo": "MOVER", "accion": "ATRAS", "segundos": 0}')['segundos'] == SEG_MIN
+    assert validar('{"tipo": "MOVER", "accion": "ATRAS", "segundos": "x"}')['segundos'] == SEG_DEFECTO
+    assert validar('{"tipo": "MOVER", "accion": "ATRAS"}')['segundos'] == SEG_DEFECTO
+
+
+def test_mision():
+    i = validar('Listo: {"tipo": "MISION", "objetivo": "Pelota_Roja", "razon": "buscar"} ')
+    assert (i['tipo'], i['objetivo']) == ('MISION', 'pelota_roja')
+
+
+def test_invalidas_son_alto():
+    for crudo in ['', 'no sé', '{"tipo": "BAILAR"}', '{"tipo": "MOVER", "accion": "SALTAR"}',
+                  '{"tipo": "MOVER", "accion": "ALTO"}', '{"tipo": "MISION", "objetivo": "cocina"}',
+                  '[1, 2]', '{"tipo": ']:
+        assert validar(crudo)['tipo'] == 'ALTO', crudo
+
+
+def test_ninguna_no_mueve():
+    i = validar('{"tipo": "NINGUNA", "razon": "es un saludo"}')
+    assert i['tipo'] == 'NINGUNA' and i['accion'] == 'ALTO'
+
+
+def test_sin_clave_es_alto():
+    assert interpretar('avanza', '')['tipo'] == 'ALTO'
+
+
+def test_binario():
+    assert [binario(c) for c in range(5)] == ['000', '001', '010', '011', '100']
+
+
+def test_arbitro():
+    assert orden_arbitrada('MOVER', 1.0, 2.0, 'DERECHA', None) == 4
+    assert orden_arbitrada('MOVER', 2.0, 2.0, 'DERECHA', None) == 0  # se acabó el tiempo
+    assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', (3, 0.9)) == 3
+    assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', (3, 0.2)) == 0  # el piloto se calló
+    assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', (9, 0.9)) == 0  # código desconocido
+    assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', None) == 0
+    assert orden_arbitrada('ALTO', 1.0, 5.0, 'ADELANTE', (1, 0.9)) == 0
