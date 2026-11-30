@@ -13,8 +13,9 @@
 #include "esp_http_server.h"
 #include "secrets.h"
 
-#define RCCHECK(fn) { rcl_ret_t rc = fn; if (rc != RCL_RET_OK) { \
-    Serial.printf("Fallo en linea %d: %d\n", __LINE__, (int)rc); while (1) { ArduinoOTA.handle(); delay(100); } } }
+#define RCOK(fn) { rcl_ret_t rc = fn; if (rc != RCL_RET_OK) { Serial.printf("Fallo en linea %d: %d\n", __LINE__, (int)rc); return false; } }
+#define PING_MS 1000     // con el agente conectado, se le hace ping cada segundo
+#define PING_FALLOS 3    // fallos seguidos para darlo por caído: un ping perdido en el hotspot no basta
 
 // SD sin tarjeta: 13/14/15/2 son de la microSD. IN4 en GPIO2 para que el flash (GPIO4) no prenda con los motores.
 const uint8_t IN_PINS[4] = {13, 14, 15, 2};  // IN1, IN2, IN3, IN4
@@ -71,12 +72,18 @@ uint8_t actual = 0;
 uint32_t ordenes = 0;  // órdenes recibidas por /car/command
 float dist_cm = 999;
 rcl_ret_t spin_rc = RCL_RET_OK;  // se ve en /estado: 900 = wait set inválido
+// Reconexión (patrón del ejemplo micro-ros_reconnection_example): si el agente se cae, se frena,
+// se destruyen las entidades y se vuelve a esperar al agente, sin reset
+enum EstadoAgente { ESPERANDO, CONECTANDO, CONECTADO, DESCONECTADO } agente = ESPERANDO;
+const char *NOMBRES_AGENTE[4] = {"esperando", "conectando", "conectado", "desconectado"};
+uint32_t reconexiones = 0;
 
 // Diagnóstico sin USB: GET /estado → orden actual, órdenes recibidas, distancia y duty de IN1..IN4
 esp_err_t estado_handler(httpd_req_t *req) {
-  char txt[160];
-  snprintf(txt, sizeof txt, "orden=%u ordenes=%u dist_cm=%.0f spin_rc=%d duty=%u,%u,%u,%u uptime_s=%lu\n", actual, ordenes, dist_cm, (int)spin_rc,
-           ledcRead(2), ledcRead(3), ledcRead(4), ledcRead(5), millis() / 1000);
+  char txt[200];
+  snprintf(txt, sizeof txt, "orden=%u ordenes=%u dist_cm=%.0f spin_rc=%d duty=%u,%u,%u,%u uptime_s=%lu agente=%s reconexiones=%u\n",
+           actual, ordenes, dist_cm, (int)spin_rc, ledcRead(2), ledcRead(3), ledcRead(4), ledcRead(5), millis() / 1000,
+           NOMBRES_AGENTE[agente], reconexiones);
   httpd_resp_set_type(req, "text/plain");
   return httpd_resp_send(req, txt, HTTPD_RESP_USE_STRLEN);
 }
@@ -113,6 +120,8 @@ sensor_msgs__msg__Range rango;  // misma forma que /car/distancia en sim-carrito
 
 unsigned long ultima_orden = 0;
 unsigned long ultima_medicion = 0;
+unsigned long ultimo_ping = 0;
+int pings_fallidos = 0;
 bool obstaculo = false;
 
 float distancia_cm() {
@@ -146,6 +155,69 @@ void cmd_CBK(const void *msg_in) {
   aplicar(((const std_msgs__msg__UInt8 *)msg_in)->data);
 }
 
+bool crear_entidades() {
+  allocator = rcl_get_default_allocator();
+  RCOK(rclc_support_init(&support, 0, NULL, &allocator));
+  RCOK(rclc_node_init_default(&node, "carrito_node", "", &support));
+  RCOK(rclc_subscription_init_best_effort(&sub_cmd, &node,
+      ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, UInt8), "car/command"));
+  RCOK(rclc_publisher_init_best_effort(&pub_dist, &node,
+      ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, Range), "car/distancia"));
+  RCOK(rclc_executor_init(&executor, &support.context, 1, &allocator));
+  RCOK(rclc_executor_add_subscription(&executor, &sub_cmd, &msg, &cmd_CBK, ON_NEW_DATA));
+  return true;
+}
+
+void destruir_entidades() {
+  // Sesión con timeout 0: el agente ya no está, no esperar su respuesta al borrar cada entidad
+  rmw_context_t *rmw = rcl_context_get_rmw_context(&support.context);
+  (void)rmw_uros_set_context_entity_destroy_session_timeout(rmw, 0);
+  (void)rcl_publisher_fini(&pub_dist, &node);
+  (void)rcl_subscription_fini(&sub_cmd, &node);
+  (void)rclc_executor_fini(&executor);
+  (void)rcl_node_fini(&node);
+  (void)rclc_support_fini(&support);
+}
+
+void atender_agente() {
+  switch (agente) {
+    case ESPERANDO:
+      if (millis() - ultimo_ping >= 500) {
+        ultimo_ping = millis();
+        digitalWrite(LED_PIN, !digitalRead(LED_PIN));  // parpadeo = buscando al agente
+        if (rmw_uros_ping_agent(100, 1) == RMW_RET_OK) agente = CONECTANDO;
+      }
+      break;
+    case CONECTANDO:
+      agente = crear_entidades() ? CONECTADO : ESPERANDO;
+      if (agente == ESPERANDO) destruir_entidades();
+      else {
+        digitalWrite(LED_PIN, HIGH);
+        pings_fallidos = 0;
+        Serial.println("Agente conectado");
+      }
+      break;
+    case CONECTADO:
+      if (millis() - ultimo_ping >= PING_MS) {
+        ultimo_ping = millis();
+        pings_fallidos = rmw_uros_ping_agent(100, 1) == RMW_RET_OK ? 0 : pings_fallidos + 1;
+        if (pings_fallidos >= PING_FALLOS) {
+          agente = DESCONECTADO;
+          break;
+        }
+      }
+      spin_rc = rclc_executor_spin_some(&executor, RCL_MS_TO_NS(20));
+      break;
+    case DESCONECTADO:
+      aplicar(0);  // sin agente no llegan órdenes; el watchdog también frenaría, pero no hay por qué esperarlo
+      destruir_entidades();
+      reconexiones++;
+      Serial.println("Agente perdido: reconectando");
+      agente = ESPERANDO;
+      break;
+  }
+}
+
 void setup() {
   // Primero los pines en bajo: 14/15 pueden moverse durante el arranque
   for (int i = 0; i < 4; i++) {
@@ -168,24 +240,11 @@ void setup() {
   WiFi.setSleep(false);  // con el hotspot del celular el ping baja de ~200 a ~80 ms
   Serial.printf("WiFi OK, IP %s. Esperando agente...\n", WiFi.localIP().toString().c_str());
   if (camara) iniciar_http();
-  // OTA: pio run -e ota -t upload. Atiende también mientras busca el agente o tras un RCCHECK fallido
+  // OTA: pio run -e ota -t upload. Atiende siempre, también mientras busca el agente
   ArduinoOTA.setHostname("carrito");
   ArduinoOTA.setPassword(OTA_PASS);
   ArduinoOTA.onStart([]() { aplicar(0); Serial.println("OTA: actualizando"); });  // handle() bloquea: motores quietos
   ArduinoOTA.begin();
-  while (rmw_uros_ping_agent(1000, 1) != RMW_RET_OK) {
-    ArduinoOTA.handle();
-    digitalWrite(LED_PIN, !digitalRead(LED_PIN));
-  }
-  digitalWrite(LED_PIN, HIGH);
-
-  allocator = rcl_get_default_allocator();
-  RCCHECK(rclc_support_init(&support, 0, NULL, &allocator));
-  RCCHECK(rclc_node_init_default(&node, "carrito_node", "", &support));
-  RCCHECK(rclc_subscription_init_best_effort(&sub_cmd, &node,
-      ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, UInt8), "car/command"));
-  RCCHECK(rclc_publisher_init_best_effort(&pub_dist, &node,
-      ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, Range), "car/distancia"));
   rango.header.frame_id.data = (char *)"ultrasonido";
   rango.header.frame_id.size = strlen(rango.header.frame_id.data);
   rango.header.frame_id.capacity = rango.header.frame_id.size + 1;
@@ -193,14 +252,12 @@ void setup() {
   rango.field_of_view = 0.26;
   rango.min_range = 0.02;
   rango.max_range = 1.03;  // tope de pulseIn(…, 6000)
-  RCCHECK(rclc_executor_init(&executor, &support.context, 1, &allocator));
-  RCCHECK(rclc_executor_add_subscription(&executor, &sub_cmd, &msg, &cmd_CBK, ON_NEW_DATA));
   Serial.println("Setup completo");
 }
 
 void loop() {
   ArduinoOTA.handle();
-  spin_rc = rclc_executor_spin_some(&executor, RCL_MS_TO_NS(20));
+  atender_agente();
   // Watchdog: el lado Linux debe republicar la orden (p. ej. 5 Hz) para seguir moviéndose
   if (actual != 0 && millis() - ultima_orden > TIMEOUT_MS) aplicar(0);
   if (millis() - ultima_medicion >= MEDIR_MS) {
@@ -210,6 +267,6 @@ void loop() {
     obstaculo = d < DIST_MIN_CM;
     if (actual == 1) aplicar(1);  // recalcula la rampa (o frena si ya hay obstáculo)
     rango.range = d >= 999 ? INFINITY : d / 100;  // REP 117: +inf = nada en rango
-    rcl_publish(&pub_dist, &rango, NULL);
+    if (agente == CONECTADO) rcl_publish(&pub_dist, &rango, NULL);
   }
 }
