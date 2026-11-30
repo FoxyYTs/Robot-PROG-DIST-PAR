@@ -6,7 +6,8 @@ import urllib.request
 
 # Cualquier API compatible con OpenAI; p. ej. Ollama local: LLM_URL=http://127.0.0.1:11434/v1/chat/completions
 GROQ_URL = os.environ.get('LLM_URL', 'https://api.groq.com/openai/v1/chat/completions')
-MODELO = os.environ.get('GROQ_MODEL', 'llama-3.3-70b-versatile')
+# llama-3.3-70b-versatile ya no está en Groq (404, 30-nov); qwen3.8-27b acertó 10/10 frases de prueba en 1-4 s
+MODELO = os.environ.get('GROQ_MODEL', 'qwen/qwen3.8-27b')
 
 ACCIONES = ['ALTO', 'ADELANTE', 'ATRAS', 'IZQUIERDA', 'DERECHA']  # índice = código de /car/command
 TIPOS = ['MOVER', 'MISION', 'ALTO', 'NINGUNA']
