@@ -92,6 +92,9 @@ bool iniciar_camara() {
   if (esp_camera_init(&cam) != ESP_OK) return false;
   sensor_t *s = esp_camera_sensor_get();
   s->set_reg(s, 0x3008, 0xFF, 0x00);  // el driver deja el OV3660 en power-down: sin esto fb_get siempre es NULL
+  // La cámara va montada de cabeza en el carrito: voltear + espejar = girar 180° en el propio sensor
+  s->set_vflip(s, 1);
+  s->set_hmirror(s, 1);
   delay(100);
   return true;
 }
