@@ -93,3 +93,14 @@ def test_mejorar_aclara_sin_cambiar_tamano():
     out = mejorar(img)
     assert out.shape == img.shape and out.dtype == np.uint8
     assert out.mean() >= img.mean()  # no oscurece
+
+
+def test_rango_desde_muestra():
+    from carrito_sim.detector import rango_desde_muestra
+    verde = np.array([[h, 180, 120] for h in range(55, 81)] * 10)
+    [(bajo, alto)] = rango_desde_muestra(verde)
+    assert bajo[0] <= 56 and alto[0] >= 79 and bajo[1] >= 60 and bajo[2] >= 30
+    # Rojo que cruza el borde 180/0: dos tramos y ninguno abarca los verdes
+    rojo = np.array([[h % 180, 200, 150] for h in range(174, 187)] * 10)
+    tramos = rango_desde_muestra(rojo)
+    assert len(tramos) == 2 and all(a[0] - b[0] < 30 for b, a in tramos)

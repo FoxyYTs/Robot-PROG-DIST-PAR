@@ -107,6 +107,17 @@ def crear_schema(ag):
             ag.iniciar_mision(objetivo, estrategia)
             return a_estado(ag.estado())
 
+        @strawberry.mutation(description='Toma el color del centro de la cámara como el del objetivo (calibración en el sitio)')
+        async def calibrar(self, objetivo: str) -> str:
+            if objetivo not in OBJETIVOS:
+                raise ValueError(f'objetivo inválido; usa uno de {list(OBJETIVOS)}')
+            r = await asyncio.to_thread(ag.calibrar, objetivo)
+            if 'error' in r:
+                raise ValueError(r['error'])
+            tonos = ' y '.join(f"H {b[0]}–{a[0]}" for b, a in r['rangos'])
+            b = r['rangos'][0][0]
+            return f"{objetivo}: {tonos} · S≥{b[1]} · V≥{b[2]} · cubre {r['cobertura']:.0%} del centro"
+
         @strawberry.mutation(description='ALTO inmediato; cancela movimientos y misiones')
         def detener(self) -> Estado:
             ag.detener()

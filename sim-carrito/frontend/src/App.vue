@@ -66,6 +66,8 @@
           </select>
           <button @click="mision(objetivo)">Ir</button>
         </div>
+        <button class="calibrar" @click="calibrar">Calibrar el color con lo que ve la cámara</button>
+        <p v-if="calibracion" class="calibracion">{{ calibracion }}</p>
       </div>
       <p v-if="error" class="error">{{ error }}</p>
     </section>
@@ -108,6 +110,7 @@ const pensando = ref(false)
 const intencion = ref(null)
 const estrategia = ref('regla')
 const objetivo = ref('pelota_roja')
+const calibracion = ref('')
 const decisiones = ref([])
 const historial = ref([])
 const error = ref('')
@@ -130,6 +133,11 @@ async function ordenar() {
   cargarHistorial()
 }
 
+async function calibrar() {
+  calibracion.value = 'Calibrando…'
+  const d = await accion(() => gql('mutation($o: String!) { calibrar(objetivo: $o) }', { o: objetivo.value }))
+  calibracion.value = d ? d.calibrar : ''
+}
 const detener = () => accion(() => gql(`mutation { detener { ${ESTADO} } }`))
 // Giros cortos: 1 s girando en el piso es casi media vuelta; 0,2 s (mínimo de la API) da pasos controlables
 const SEGUNDOS = { ADELANTE: 1, ATRAS: 1, IZQUIERDA: 0.2, DERECHA: 0.2 }
@@ -228,6 +236,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .alto small { font-size: .8rem; font-weight: 400; opacity: .8; letter-spacing: 0; }
 .manual { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-areas: ". a ." "i t d"; gap: 6px; max-width: 220px; margin: 0 auto 14px; }
 .manual button { font-size: 1.2rem; padding: 10px; }
+.calibrar { margin-top: 8px; width: 100%; }
+.calibracion { color: var(--suave); font-size: .85rem; margin: 6px 0 0; }
 .error { color: var(--alto); margin: 10px 0 0; }
 .vacio { color: var(--suave); }
 .lista ol { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; }

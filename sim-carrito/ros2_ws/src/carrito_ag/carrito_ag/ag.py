@@ -67,6 +67,10 @@ class Agente(Node):
         self.registro = Registro(log=self.get_logger())
         self.pub_cmd = self.create_publisher(UInt8, 'car/command', 10)
         self.pub_mision = self.create_publisher(String, 'ag/mision', 10)
+        self.pub_calibrar = self.create_publisher(String, 'ag/calibrar', 10)
+        self.calibracion = None
+        self.calibrada = threading.Event()
+        self.create_subscription(String, 'car/calibracion', self.calibracion_cbk, 10)
         self.pub_estado = self.create_publisher(String, 'ag/estado', 10)
         self.create_subscription(String, 'ag/orden', lambda m: self.ordenar(m.data), 10)
         for nombre in ESTRATEGIAS:
@@ -127,6 +131,19 @@ class Agente(Node):
         self.registro.guardar('detener', {})
         self.anunciar_mision()
         self.arbitrar()
+
+    def calibrar(self, objetivo, espera=3.0):
+        """Pide al detector que tome el color del centro de la imagen como el del objetivo; devuelve su respuesta."""
+        self.calibrada.clear()
+        self.pub_calibrar.publish(String(data=objetivo))
+        if not self.calibrada.wait(espera):
+            return {'objetivo': objetivo, 'error': 'el detector no respondió'}
+        self.registro.guardar('calibracion', self.calibracion)
+        return self.calibracion
+
+    def calibracion_cbk(self, msg):
+        self.calibracion = json.loads(msg.data)
+        self.calibrada.set()
 
     def estado(self):
         return {'modo': self.modo, 'orden': ACCIONES[self.codigo], 'codigo': self.codigo,

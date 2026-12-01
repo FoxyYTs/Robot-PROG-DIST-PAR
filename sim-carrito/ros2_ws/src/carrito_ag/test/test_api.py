@@ -33,6 +33,9 @@ class AgFalso:
         self.llamadas.append(('mision', objetivo, estrategia))
         self.mision = {'objetivo': objetivo, 'estrategia': estrategia or 'regla', 'mision': 'x'}
 
+    def calibrar(self, objetivo):
+        return {'objetivo': objetivo, 'rangos': [[[40, 100, 40], [95, 255, 255]]], 'cobertura': 0.9}
+
     def detener(self):
         self.llamadas.append(('detener',))
 
@@ -87,3 +90,10 @@ def test_origenes():
     llamadas.clear()
     asyncio.run(filtro({'type': 'http', 'headers': [(b'origin', b'http://malo.example')]}, None, send))
     assert llamadas[0] == 'http.response.start'
+
+
+def test_calibrar():
+    s = crear_schema(AgFalso())
+    r = correr(s, 'mutation { calibrar(objetivo: "dormitorio") }')
+    assert r.errors is None and 'H 40–95' in r.data['calibrar'] and '90%' in r.data['calibrar']
+    assert correr(s, 'mutation { calibrar(objetivo: "cocina") }').errors
