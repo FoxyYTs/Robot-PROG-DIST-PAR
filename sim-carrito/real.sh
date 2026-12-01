@@ -5,7 +5,11 @@
 # El PC tiene que estar en la misma red que el ESP32 (hotspot) y dejar pasar UDP 8888.
 set -e
 cd "$(dirname "$0")"
-docker rm -f uros-agent >/dev/null 2>&1 || true  # el agente suelto de las pruebas ocupa el puerto 8888
+docker rm -f uros-agent >/dev/null 2>&1 || true
+# La IP del carrito cambia según la red (hotspot o casa): se busca por mDNS; CAMARA_URL manda si viene puesta
+ip=$(getent ahostsv4 carrito.local | awk '{print $1; exit}')
+[ -n "$ip" ] && export CAMARA_URL=${CAMARA_URL:-http://$ip/capture}
+echo "Cámara: ${CAMARA_URL:-la del compose (10.67.6.252)}"  # el agente suelto de las pruebas ocupa el puerto 8888
 servicios="agente real mongo front"
 case "${PILOTO:-ag}" in ag|vlm|hibrido) servicios="$servicios ollama" ;; esac
 docker compose --profile real up $servicios

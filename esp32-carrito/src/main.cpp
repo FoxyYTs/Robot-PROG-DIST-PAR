@@ -2,6 +2,8 @@
 // La imagen va por HTTP (GET /capture → JPEG 320x240): micro-ROS no está pensado para mensajes grandes
 #include <Arduino.h>
 #include <ArduinoOTA.h>
+#include <ESPmDNS.h>
+#include <WiFiMulti.h>
 #include <micro_ros_platformio.h>
 #include <rcl/rcl.h>
 #include <rclc/rclc.h>
@@ -147,11 +149,11 @@ uint32_t reconexiones = 0;
 
 // Diagnóstico sin USB: GET /estado → orden actual, órdenes recibidas, distancia y duty de IN1..IN4
 esp_err_t estado_handler(httpd_req_t *req) {
-  char txt[240];
+  char txt[280];
   snprintf(txt, sizeof txt, "orden=%u ordenes=%u dist_cm=%.0f spin_rc=%d duty=%u,%u,%u,%u uptime_s=%lu agente=%s reconexiones=%u"
-           " cam_ms=%u cam_fallos=%u stream_fps=%.1f\n",
+           " cam_ms=%u cam_fallos=%u stream_fps=%.1f red=%s\n",
            actual, ordenes, dist_cm, (int)spin_rc, ledcRead(2), ledcRead(3), ledcRead(4), ledcRead(5), millis() / 1000,
-           NOMBRES_AGENTE[agente], reconexiones, cam_ms, cam_fallos, stream_fps);
+           NOMBRES_AGENTE[agente], reconexiones, cam_ms, cam_fallos, stream_fps, WiFi.SSID().c_str());
   httpd_resp_set_type(req, "text/plain");
   return httpd_resp_send(req, txt, HTTPD_RESP_USE_STRLEN);
 }
@@ -298,6 +300,36 @@ void atender_agente() {
   }
 }
 
+// Se conecta a la primera red de REDES que esté disponible y devuelve cuál fue
+const Red *conectar_wifi() {
+  WiFiMulti multi;
+  for (const Red &r : REDES) multi.addAP(r.ssid, r.pass);
+  while (multi.run() != WL_CONNECTED) {
+    digitalWrite(LED_PIN, !digitalRead(LED_PIN));
+    delay(500);
+  }
+  for (const Red &r : REDES)
+    if (WiFi.SSID() == r.ssid) return &r;
+  return &REDES[0];
+}
+
+bool en_mi_subred(IPAddress ip) {
+  uint32_t m = WiFi.subnetMask();
+  return ip != IPAddress() && ((uint32_t)ip & m) == ((uint32_t)WiFi.localIP() & m);
+}
+
+// IP del PC con el agente: por mDNS (sirve en cualquier red) o la fija de la red.
+// mDNS se descarta si responde con una IP de otra subred (el PC también anuncia las de Docker).
+IPAddress buscar_agente(const Red *red) {
+  MDNS.begin("carrito");
+  while (true) {
+    IPAddress ip = MDNS.queryHost(AGENT_HOST, 1500);
+    if (en_mi_subred(ip)) return ip;
+    if (red->agente != IPAddress()) return red->agente;
+    digitalWrite(LED_PIN, !digitalRead(LED_PIN));  // sin IP fija: seguir buscando el PC
+  }
+}
+
 void setup() {
   // Primero los pines en bajo: 14/15 pueden moverse durante el arranque
   for (int i = 0; i < 4; i++) {
@@ -316,9 +348,12 @@ void setup() {
   bool camara = iniciar_camara();  // antes del WiFi; sin cámara el carrito igual maneja
   Serial.println(camara ? "Camara OK" : "Camara FALLO");
 
-  set_microros_wifi_transports(WIFI_SSID, WIFI_PASS, AGENT_IP, AGENT_PORT);
+  const Red *red = conectar_wifi();
+  IPAddress ip_agente = buscar_agente(red);
+  set_microros_wifi_transports((char *)red->ssid, (char *)red->pass, ip_agente, AGENT_PORT);
   WiFi.setSleep(false);  // con el hotspot del celular el ping baja de ~200 a ~80 ms
-  Serial.printf("WiFi OK, IP %s. Esperando agente...\n", WiFi.localIP().toString().c_str());
+  Serial.printf("WiFi %s, IP %s, agente en %s. Esperando agente...\n", red->ssid,
+                WiFi.localIP().toString().c_str(), ip_agente.toString().c_str());
   if (camara) iniciar_http();
   // OTA: pio run -e ota -t upload. Atiende siempre, también mientras busca el agente
   ArduinoOTA.setHostname("carrito");
