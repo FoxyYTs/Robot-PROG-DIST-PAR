@@ -13,6 +13,11 @@ const SUBGRAFOS = [
   { name: "vision", url: process.env.VISION_URL || "http://127.0.0.1:8002/graphql" },
 ];
 const HOSTS = new Set(["127.0.0.1", "localhost"]);
+// Orígenes de navegador permitidos: el front (8081) y la sandbox del propio gateway (4000). Sin esto el CORS de
+// Apollo queda abierto y una página cualquiera podría mover el carrito: el gateway llama a los subgrafos sin Origin
+// y se saltaría el filtro del AG.
+const ORIGENES = (process.env.GATEWAY_ORIGENES ||
+  "http://localhost:8081,http://127.0.0.1:8081,http://localhost:4000,http://127.0.0.1:4000").split(",");
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Los subgrafos arrancan después (ROS tarda): esperar a que los tres respondan antes de componer
@@ -43,6 +48,10 @@ const { url } = await startStandaloneServer(server, {
   context: async ({ req }) => {
     if (!HOSTS.has((req.headers.host || "").split(":")[0])) {
       throw new GraphQLError("Host no permitido", { extensions: { http: { status: 400 } } });
+    }
+    const origen = req.headers.origin;  // sin Origin = curl o un proceso local
+    if (origen && !ORIGENES.includes(origen)) {
+      throw new GraphQLError("Origin no permitido", { extensions: { http: { status: 403 } } });
     }
     return {};
   },
