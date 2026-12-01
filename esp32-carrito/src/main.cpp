@@ -2,6 +2,7 @@
 // La imagen va por HTTP (GET /capture → JPEG 320x240): micro-ROS no está pensado para mensajes grandes
 #include <Arduino.h>
 #include <ArduinoOTA.h>
+#include <esp_system.h>
 #include <ESPmDNS.h>
 #include <WiFiMulti.h>
 #include <micro_ros_platformio.h>
@@ -147,13 +148,26 @@ enum EstadoAgente { ESPERANDO, CONECTANDO, CONECTADO, DESCONECTADO } agente = ES
 const char *NOMBRES_AGENTE[4] = {"esperando", "conectando", "conectado", "desconectado"};
 uint32_t reconexiones = 0;
 
+// Motivo del último arranque: distingue cortes de alimentación (BROWNOUT) de fallos del programa (PANIC, WDT)
+const char *motivo_reinicio() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "ENCENDIDO";
+    case ESP_RST_SW: return "SOFTWARE";
+    case ESP_RST_PANIC: return "PANIC";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "WATCHDOG";
+    case ESP_RST_BROWNOUT: return "BROWNOUT";
+    case ESP_RST_EXT: return "RESET";
+    default: return "OTRO";
+  }
+}
+
 // Diagnóstico sin USB: GET /estado → orden actual, órdenes recibidas, distancia y duty de IN1..IN4
 esp_err_t estado_handler(httpd_req_t *req) {
-  char txt[280];
+  char txt[300];
   snprintf(txt, sizeof txt, "orden=%u ordenes=%u dist_cm=%.0f spin_rc=%d duty=%u,%u,%u,%u uptime_s=%lu agente=%s reconexiones=%u"
-           " cam_ms=%u cam_fallos=%u stream_fps=%.1f red=%s\n",
+           " cam_ms=%u cam_fallos=%u stream_fps=%.1f red=%s reinicio=%s\n",
            actual, ordenes, dist_cm, (int)spin_rc, ledcRead(2), ledcRead(3), ledcRead(4), ledcRead(5), millis() / 1000,
-           NOMBRES_AGENTE[agente], reconexiones, cam_ms, cam_fallos, stream_fps, WiFi.SSID().c_str());
+           NOMBRES_AGENTE[agente], reconexiones, cam_ms, cam_fallos, stream_fps, WiFi.SSID().c_str(), motivo_reinicio());
   httpd_resp_set_type(req, "text/plain");
   return httpd_resp_send(req, txt, HTTPD_RESP_USE_STRLEN);
 }
