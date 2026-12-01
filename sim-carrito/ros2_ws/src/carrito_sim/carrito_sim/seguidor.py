@@ -22,16 +22,18 @@ MANIOBRA = [ATRAS] * 3 + [None] * 4 + [ADELANTE] * 8  # None = girar hacia el la
 
 
 def decidir(pelota, distancia_cm):
-    """pelota = (x, area) o None; distancia_cm la del ultrasónico (999 = sin eco)."""
+    """pelota = (x, area), (x, area, True) si viene del localizador, ESPERAR o None; distancia del ultrasónico (999 = sin eco)."""
     if pelota == ESPERAR:
         return ALTO
     if pelota is None:
         return IZQUIERDA  # buscar girando
-    x, area = pelota
+    x, area = pelota[:2]
     if x > CENTRADA:
         return DERECHA
     if x < -CENTRADA:
         return IZQUIERDA
+    if len(pelota) > 2:  # objeto libre (VLM + tracker): la caja no crece al acercarse, llega por el ultrasónico
+        return ALTO if distancia_cm <= LLEGADA_CM else ADELANTE
     if area >= AREA_LLEGADA:
         return ALTO  # llegó
     if distancia_cm <= LLEGADA_CM:
@@ -53,7 +55,7 @@ class Seguidor(Node):
         self.create_timer(0.2, self.publicar)  # 5 Hz: el watchdog del puente frena a los 500 ms
 
     def pelota_cbk(self, msg):
-        self.pelota = (msg.x, msg.y) if msg.z > 0.9 else (ESPERAR if msg.z > 0.4 else None)
+        self.pelota = (msg.x, msg.y, True) if msg.z > 1.5 else (msg.x, msg.y) if msg.z > 0.9 else (ESPERAR if msg.z > 0.4 else None)
 
     def distancia_cbk(self, msg):
         self.distancia = msg.range * 100 if math.isfinite(msg.range) else 999

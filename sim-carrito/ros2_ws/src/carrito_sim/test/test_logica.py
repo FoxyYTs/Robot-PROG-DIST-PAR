@@ -121,3 +121,10 @@ def test_esperar_al_vlm():
     from carrito_sim.seguidor import ESPERAR
     assert decidir(ESPERAR, 999) == ALTO
     assert decidir(None, 999) == IZQUIERDA
+
+
+def test_objeto_libre_llega_por_ultrasonico():
+    assert decidir((0.0, 0.02, True), 24) == ALTO       # cerca y centrado: llegó, aunque la caja sea chica
+    assert decidir((0.0, 0.02, True), 80) == ADELANTE
+    assert decidir((0.6, 0.02, True), 80) == DERECHA   # primero se centra
+    assert decidir((0.0, 0.02), 24) == EVADIR           # el de color sí esquiva si el objetivo se ve chico

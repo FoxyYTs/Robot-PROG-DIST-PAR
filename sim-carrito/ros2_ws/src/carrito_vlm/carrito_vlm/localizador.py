@@ -1,7 +1,7 @@
 """Localizador de cualquier objeto: el VLM lo ubica (caja, ~5 s) y un tracker CSRT lo sigue a la velocidad de la cámara.
 
 Trabaja solo con misiones `objeto:<nombre>` del AG y publica /car/objetivo como el detector de color:
-  z = 1   visible (x de -1 a 1, y = área)       → el seguidor se acerca
+  z = 2   visible (x de -1 a 1, y = área)       → el seguidor se acerca y llega por el ultrasónico
   z = 0   no está a la vista                     → el seguidor gira un paso para buscar
   z = 0.5 esperando la respuesta del VLM         → el seguidor se queda en ALTO
 """
@@ -24,9 +24,6 @@ from carrito_vlm.vlm import jpeg_b64, ubicar
 REVISION_S = 4.0   # con el objeto a la vista, el VLM lo vuelve a ubicar cada tanto (el tracker deriva)
 PASO_GIRO_S = 0.6  # si el VLM no lo ve: girar este tiempo y volver a mirar
 QUIETO_S = 0.4     # tras el giro, dejar que la imagen se asiente antes de preguntar
-# shortcut: la caja del tracker abarca más que la mancha de un color; se escala para reusar los umbrales del
-# seguidor (llegada al 15 %). Calibrar con objetos reales si se detiene muy lejos o muy cerca.
-ESCALA_AREA = 0.4
 
 
 def objeto_de(mision):
@@ -82,8 +79,8 @@ class Localizador(Node):
                 if ok and w > 0 and h > 0:
                     alto, ancho = frame.shape[:2]
                     p.x = (x + w / 2) / ancho * 2 - 1
-                    p.y = w * h / (ancho * alto) * ESCALA_AREA
-                    p.z = 1.0
+                    p.y = w * h / (ancho * alto)
+                    p.z = 2.0  # la caja del tracker no crece al acercarse: la llegada la decide el ultrasónico
                 else:
                     self.tracker = None  # perdido: que el VLM lo busque otra vez
                     p.z = 0.5
