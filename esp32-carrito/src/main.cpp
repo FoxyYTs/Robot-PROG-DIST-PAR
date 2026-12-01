@@ -360,6 +360,23 @@ void setup() {
   ArduinoOTA.setHostname("carrito");
   ArduinoOTA.setPassword(OTA_PASS);
   ArduinoOTA.onStart([]() { aplicar(0); Serial.println("OTA: actualizando"); });  // handle() bloquea: motores quietos
+  // ECHO está en GPIO12, pin de arranque: si sigue en alto al reiniciar (medición a medias), la flash
+  // queda a 1,8 V y el ESP32 no arranca hasta cortar la corriente. Se reinicia recién con ECHO en bajo.
+  ArduinoOTA.setRebootOnSuccess(false);
+  ArduinoOTA.onEnd([]() {
+    for (int intento = 0; intento < 3 && digitalRead(ECHO_PIN) == HIGH; intento++) {
+      unsigned long t0 = millis();
+      while (digitalRead(ECHO_PIN) == HIGH && millis() - t0 < 300) delay(1);
+      if (digitalRead(ECHO_PIN) == HIGH) {  // algunos HC-SR04 clonados se quedan en alto sin eco: un disparo los suelta
+        digitalWrite(TRIG_PIN, HIGH);
+        delayMicroseconds(10);
+        digitalWrite(TRIG_PIN, LOW);
+      }
+    }
+    Serial.printf("OTA lista, ECHO=%d: reiniciando\n", digitalRead(ECHO_PIN));
+    delay(50);
+    ESP.restart();
+  });
   ArduinoOTA.begin();
   rango.header.frame_id.data = (char *)"ultrasonido";
   rango.header.frame_id.size = strlen(rango.header.frame_id.data);
