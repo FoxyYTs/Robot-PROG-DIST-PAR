@@ -66,3 +66,20 @@ def test_colores_casa():
         for objetivo in marcas:
             r = buscar_objetivo(img, objetivo)
             assert (r is not None) == (objetivo == nombre), (nombre, objetivo)
+
+
+def test_separar_jpegs():
+    from carrito_sim.camara_esp32 import separar_jpegs
+    a = b'\xff\xd8' + b'\x01\xff\x00\x02' + b'\xff\xd9'  # FF00 dentro de los datos no corta el frame
+    b = b'\xff\xd8' + b'\x03' + b'\xff\xd9'
+    cabecera = b'\r\n--frame\r\nContent-Type: image/jpeg\r\n\r\n'
+    flujo = cabecera + a + cabecera + b + cabecera + b'\xff\xd8\x04'
+    frames, resto = separar_jpegs(flujo)
+    assert frames == [a, b] and resto == b'\xff\xd8\x04'
+    # El mismo flujo partido en trozos de 3 bytes da los mismos frames
+    buf, todos = b'', []
+    for k in range(0, len(flujo), 3):
+        f, buf = separar_jpegs(buf + flujo[k:k + 3])
+        todos += f
+    assert todos == [a, b]
+    assert separar_jpegs(b'basura sin marcadores')[0] == []

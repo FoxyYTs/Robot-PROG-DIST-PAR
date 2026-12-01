@@ -49,24 +49,90 @@ camera_config_t cam = {
   .pin_pwdn = 32, .pin_reset = -1, .pin_xclk = 0, .pin_sccb_sda = 26, .pin_sccb_scl = 27,
   .pin_d7 = 35, .pin_d6 = 34, .pin_d5 = 39, .pin_d4 = 36, .pin_d3 = 21, .pin_d2 = 19, .pin_d1 = 18, .pin_d0 = 5,
   .pin_vsync = 25, .pin_href = 23, .pin_pclk = 22,
+  // JPEG por hardware del sensor (sin frame2jpg): ~4 KB por frame y ~15 fps en el stream (30-nov).
+  // Con 2 buffers + LATEST el sensor llena uno mientras se envía el otro. En agosto falló con otra config.
   .xclk_freq_hz = 20000000, .ledc_timer = LEDC_TIMER_0, .ledc_channel = LEDC_CHANNEL_0,
-  .pixel_format = PIXFORMAT_YUV422,  // el encoder JPEG por hardware del OV3660 no entrega frames
+  .pixel_format = PIXFORMAT_JPEG,
   .frame_size = FRAMESIZE_QVGA, .jpeg_quality = 12, .fb_count = 2,
   .fb_location = CAMERA_FB_IN_PSRAM, .grab_mode = CAMERA_GRAB_LATEST,
 };
 
+uint32_t cam_ms = 0;     // captura + JPEG del último frame, se ve en /estado
+uint32_t cam_fallos = 0;  // fb_get que devolvieron NULL
+
+// Un frame en JPEG: el del sensor tal cual, o convertido por software si la cámara entrega YUV.
+// Devuelve false si no hubo frame. Si *copia queda en true, el llamador hace free(*jpg).
+bool tomar_jpeg(camera_fb_t **fb, uint8_t **jpg, size_t *len, bool *copia) {
+  uint32_t t0 = millis();
+  *fb = esp_camera_fb_get();
+  if (!*fb) {
+    cam_fallos++;
+    return false;
+  }
+  *copia = (*fb)->format != PIXFORMAT_JPEG;
+  if (*copia) {
+    bool ok = frame2jpg(*fb, 80, jpg, len);
+    esp_camera_fb_return(*fb);
+    *fb = NULL;
+    if (!ok) return false;
+  } else {
+    *jpg = (*fb)->buf;
+    *len = (*fb)->len;
+  }
+  cam_ms = millis() - t0;
+  return true;
+}
+
+void soltar_jpeg(camera_fb_t *fb, uint8_t *jpg, bool copia) {
+  if (copia) free(jpg);
+  else if (fb) esp_camera_fb_return(fb);
+}
+
 esp_err_t capture_handler(httpd_req_t *req) {
-  camera_fb_t *fb = esp_camera_fb_get();
-  if (!fb) return httpd_resp_send_500(req);
+  camera_fb_t *fb;
   uint8_t *jpg = NULL;
   size_t len = 0;
-  bool ok = frame2jpg(fb, 80, &jpg, &len);
-  esp_camera_fb_return(fb);
-  if (!ok) return httpd_resp_send_500(req);
+  bool copia = false;
+  if (!tomar_jpeg(&fb, &jpg, &len, &copia)) return httpd_resp_send_500(req);
   httpd_resp_set_type(req, "image/jpeg");
   esp_err_t res = httpd_resp_send(req, (const char *)jpg, len);
-  free(jpg);
+  soltar_jpeg(fb, jpg, copia);
   return res;
+}
+
+// Stream MJPEG (GET :81/stream): una sola conexión abierta, sin el saludo TCP de cada /capture.
+// Va en un segundo servidor porque este handler no termina y bloquearía /estado y /capture.
+#define LIMITE "frame"
+float stream_fps = 0;
+
+esp_err_t stream_handler(httpd_req_t *req) {
+  httpd_resp_set_type(req, "multipart/x-mixed-replace;boundary=" LIMITE);
+  httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+  char cabecera[96];
+  uint32_t frames = 0, t_ventana = millis();
+  while (true) {
+    camera_fb_t *fb;
+    uint8_t *jpg = NULL;
+    size_t len = 0;
+    bool copia = false;
+    if (!tomar_jpeg(&fb, &jpg, &len, &copia)) {
+      delay(20);
+      continue;
+    }
+    int n = snprintf(cabecera, sizeof cabecera, "\r\n--" LIMITE "\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n", len);
+    esp_err_t res = httpd_resp_send_chunk(req, cabecera, n);
+    if (res == ESP_OK) res = httpd_resp_send_chunk(req, (const char *)jpg, len);
+    soltar_jpeg(fb, jpg, copia);
+    if (res != ESP_OK) break;  // el cliente se fue (o 5 s sin poder enviar)
+    frames++;
+    if (millis() - t_ventana >= 2000) {
+      stream_fps = frames * 1000.0 / (millis() - t_ventana);
+      frames = 0;
+      t_ventana = millis();
+    }
+  }
+  stream_fps = 0;
+  return ESP_OK;
 }
 
 uint8_t actual = 0;
@@ -81,10 +147,11 @@ uint32_t reconexiones = 0;
 
 // Diagnóstico sin USB: GET /estado → orden actual, órdenes recibidas, distancia y duty de IN1..IN4
 esp_err_t estado_handler(httpd_req_t *req) {
-  char txt[200];
-  snprintf(txt, sizeof txt, "orden=%u ordenes=%u dist_cm=%.0f spin_rc=%d duty=%u,%u,%u,%u uptime_s=%lu agente=%s reconexiones=%u\n",
+  char txt[240];
+  snprintf(txt, sizeof txt, "orden=%u ordenes=%u dist_cm=%.0f spin_rc=%d duty=%u,%u,%u,%u uptime_s=%lu agente=%s reconexiones=%u"
+           " cam_ms=%u cam_fallos=%u stream_fps=%.1f\n",
            actual, ordenes, dist_cm, (int)spin_rc, ledcRead(2), ledcRead(3), ledcRead(4), ledcRead(5), millis() / 1000,
-           NOMBRES_AGENTE[agente], reconexiones);
+           NOMBRES_AGENTE[agente], reconexiones, cam_ms, cam_fallos, stream_fps);
   httpd_resp_set_type(req, "text/plain");
   return httpd_resp_send(req, txt, HTTPD_RESP_USE_STRLEN);
 }
@@ -111,6 +178,15 @@ void iniciar_http() {
     httpd_register_uri_handler(srv, &uri);
     httpd_register_uri_handler(srv, &est);
   }
+  httpd_config_t cfg2 = HTTPD_DEFAULT_CONFIG();
+  cfg2.server_port = 81;
+  cfg2.ctrl_port = cfg.ctrl_port + 1;  // cada servidor necesita su propio puerto de control
+  cfg2.core_id = 0;
+  cfg2.stack_size = 8192;
+  cfg2.max_open_sockets = 2;  // un cliente de stream; los sockets del ESP32 (LWIP) son pocos
+  httpd_handle_t srv2 = NULL;
+  httpd_uri_t stream = {.uri = "/stream", .method = HTTP_GET, .handler = stream_handler};
+  if (httpd_start(&srv2, &cfg2) == ESP_OK) httpd_register_uri_handler(srv2, &stream);
 }
 
 rcl_node_t node;
