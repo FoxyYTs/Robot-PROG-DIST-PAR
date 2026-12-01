@@ -27,7 +27,14 @@ services:
     volumes:
       - mongo:/data/db
 
-  # Página de control: http://localhost:8081 (solo este PC); /graphql lo pasa al AG
+  # API gateway (Apollo Federation): compone los subgrafos robot :8000, lenguaje :8001 y visión :8002 en :4000
+  gateway:
+    build: ./gateway
+    image: carrito-gateway:latest
+    container_name: gateway-carrito
+    network_mode: host
+
+  # Página de control: http://localhost:8081 (solo este PC); /graphql va al gateway y /graphql-ws al AG
   front:
     build: ./frontend
     image: carrito-front:latest

@@ -108,5 +108,24 @@ def test_objeto_y_describir():
     r = correr(s, 'mutation { iniciarMision(objetivo: "objeto", objeto: "Silla") { modo } }')
     assert r.errors is None and ag.llamadas[-1] == ('mision', 'objeto:silla', None)
     assert correr(s, 'mutation { iniciarMision(objetivo: "objeto", objeto: "x; drop") { modo } }').errors
-    r = correr(s, 'mutation { describir { texto objetos latencia } }')
-    assert r.data['describir'] == {'texto': 'veo el piso (¿Qué ves?)', 'objetos': ['zapato'], 'latencia': 4.2}
+
+
+def test_subgrafos_lenguaje_y_vision():
+    from carrito_ag import lenguaje, vision
+    r = correr(lenguaje.crear_schema(''), '{ interpretar(texto: "avanza") { tipo razon } }')
+    assert r.data['interpretar'] == {'tipo': 'ALTO', 'razon': 'falta GROQ_API_KEY'}  # sin clave: nunca mueve
+    assert correr(lenguaje.crear_schema(''), '{ interpretar(texto: " ") { tipo } }').errors
+
+    class VisionFalsa:
+        ultima = None
+
+        def describir(self, pregunta):
+            return vision.Descripcion(pregunta=pregunta, texto='veo el piso', objetos=['zapato'], latencia=4.2)
+
+    s = vision.crear_schema(VisionFalsa())
+    r = correr(s, 'mutation { describir { pregunta texto objetos latencia } }')
+    assert r.data['describir'] == {'pregunta': '¿Qué ves?', 'texto': 'veo el piso', 'objetos': ['zapato'], 'latencia': 4.2}
+    assert correr(s, '{ ultimaDescripcion { texto } }').data == {'ultimaDescripcion': None}
+    # Los tres son subgrafos federados: exponen _service { sdl } para el gateway
+    for esquema in (s, lenguaje.crear_schema(''), crear_schema(AgFalso())):
+        assert 'type Query' in correr(esquema, '{ _service { sdl } }').data['_service']['sdl']

@@ -12,5 +12,7 @@ setup(
     install_requires=['setuptools'],
     entry_points={'console_scripts': [
         'ag = carrito_ag.ag:main',
+        'lenguaje = carrito_ag.lenguaje:main',
+        'vision = carrito_ag.vision:main',
     ]},
 )

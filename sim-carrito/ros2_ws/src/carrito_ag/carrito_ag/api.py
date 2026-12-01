@@ -4,12 +4,11 @@ import os
 from typing import AsyncGenerator, List, Optional
 
 import strawberry
-from fastapi import FastAPI
-from starlette.middleware.trustedhost import TrustedHostMiddleware
-from strawberry.fastapi import GraphQLRouter
 from strawberry.scalars import JSON
 
 from carrito_ag.ag import ESTRATEGIAS
+from carrito_ag.web import HOSTS, ORIGENES, SoloOrigenes  # noqa: F401 (las pruebas importan SoloOrigenes de aquí)
+from carrito_ag.web import crear_app as web_crear_app
 from carrito_ag.llm import ACCIONES, OBJETIVOS, OBJETO_VALIDO, SEG_MAX, SEG_MIN
 
 
@@ -51,13 +50,6 @@ class Decision:
     razon: str
     latencia: float
     valida: bool
-
-
-@strawberry.type
-class Descripcion:
-    texto: str
-    objetos: List[str]
-    latencia: float
 
 
 @strawberry.type
@@ -119,13 +111,6 @@ def crear_schema(ag):
             ag.iniciar_mision(objetivo, estrategia)
             return a_estado(ag.estado())
 
-        @strawberry.mutation(description='El VLM describe lo que ve la cámara ahora (~5 s)')
-        async def describir(self, pregunta: str = '¿Qué ves?') -> Descripcion:
-            if len(pregunta) > 200:
-                raise ValueError('pregunta de más de 200 caracteres')
-            d = await asyncio.to_thread(ag.describir, pregunta)
-            return Descripcion(**d)
-
         @strawberry.mutation(description='Toma el color del centro de la cámara como el del objetivo (calibración en el sitio)')
         async def calibrar(self, objetivo: str) -> str:
             if objetivo not in OBJETIVOS:
@@ -163,37 +148,9 @@ def crear_schema(ag):
                     yield Decision(**d)
                 await asyncio.sleep(0.2)
 
-    return strawberry.Schema(Query, Mutation, Subscription)
-
-
-# Una página web abierta en este mismo PC no debe poder mover el carrito: TrustedHost frena el DNS rebinding
-# y SoloOrigenes los WebSocket/POST de otros sitios (el WebSocket no pasa por CORS).
-HOSTS = os.environ.get('AG_HOSTS', '127.0.0.1,localhost').split(',')
-ORIGENES = os.environ.get('AG_ORIGENES', 'http://localhost:8081,http://127.0.0.1:8081,'
-                                         'http://localhost:8000,http://127.0.0.1:8000').split(',')
-
-
-class SoloOrigenes:
-    """Rechaza peticiones de navegador cuyo Origin no esté en la lista. Sin Origin (curl, scripts locales) pasan."""
-    def __init__(self, app, origenes):
-        self.app, self.origenes = app, set(origenes)
-
-    async def __call__(self, scope, receive, send):
-        if scope['type'] in ('http', 'websocket'):
-            origen = dict(scope['headers']).get(b'origin', b'').decode()
-            if origen and origen not in self.origenes:
-                if scope['type'] == 'websocket':
-                    await send({'type': 'websocket.close', 'code': 1008})
-                else:
-                    await send({'type': 'http.response.start', 'status': 403, 'headers': []})
-                    await send({'type': 'http.response.body', 'body': b'Origin no permitido'})
-                return
-        await self.app(scope, receive, send)
+    # Subgrafo federado (Apollo Federation 2): el gateway lo compone con lenguaje y visión
+    return strawberry.federation.Schema(Query, Mutation, Subscription)
 
 
 def crear_app(ag):
-    app = FastAPI(title='Carrito AG')
-    app.include_router(GraphQLRouter(crear_schema(ag)), prefix='/graphql')
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
-    app.add_middleware(SoloOrigenes, origenes=ORIGENES)
-    return app
+    return web_crear_app(crear_schema(ag), 'Carrito AG')

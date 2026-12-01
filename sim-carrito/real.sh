@@ -11,6 +11,6 @@ docker rm -f uros-agent >/dev/null 2>&1 || true
 ip=$(getent ahostsv4 carrito.local | awk '{print $1; exit}')
 [ -n "$ip" ] && export CAMARA_URL=${CAMARA_URL:-http://$ip/capture}
 echo "Cámara: ${CAMARA_URL:-la del compose (10.67.6.252)}"  # el agente suelto de las pruebas ocupa el puerto 8888
-servicios="agente real mongo front"
+servicios="agente real mongo gateway front"
 case "${PILOTO:-ag}" in ag|vlm|hibrido) servicios="$servicios ollama" ;; esac
 docker compose --profile real up $servicios

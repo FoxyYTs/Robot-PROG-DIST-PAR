@@ -1,4 +1,4 @@
-// Cliente GraphQL del AG: fetch para queries y mutations, graphql-ws para subscriptions
+// Cliente GraphQL: queries y mutations al API gateway (/graphql), subscriptions directo al AG (/graphql-ws)
 import { createClient } from 'graphql-ws'
 
 export async function gql(query, variables = {}) {
@@ -13,7 +13,7 @@ export async function gql(query, variables = {}) {
 }
 
 export const ws = createClient({
-  url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/graphql`,
+  url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/graphql-ws`,
   retryAttempts: Infinity, // si se reinicia el AG, la página se reconecta sola
   shouldRetry: () => true,
 })

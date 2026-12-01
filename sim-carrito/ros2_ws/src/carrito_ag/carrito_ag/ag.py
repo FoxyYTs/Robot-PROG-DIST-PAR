@@ -15,7 +15,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import cv2
-import uvicorn
 from cv_bridge import CvBridge
 
 import rclpy
@@ -25,8 +24,12 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, Range
 from std_msgs.msg import String, UInt8
 
-from carrito_ag.llm import ACCIONES, OBJETIVOS, OBJETO_VALIDO, interpretar
-from carrito_vlm.vlm import describir, jpeg_b64
+from carrito_ag.llm import ACCIONES, OBJETIVOS, OBJETO_VALIDO, alto
+from carrito_ag.web import graphql, servir
+
+# Los otros subgrafos (detrás del mismo gateway): el AG les pide la interpretación y la descripción por HTTP
+LENGUAJE_URL = os.environ.get('LENGUAJE_URL', 'http://127.0.0.1:8001/graphql')
+VISION_URL = os.environ.get('VISION_URL', 'http://127.0.0.1:8002/graphql')
 from carrito_ag.registro import Registro
 
 ESTRATEGIAS = ['regla', 'vlm', 'vla']  # regla = seguidor.py, vlm = hibrido.py, vla = piloto.py
@@ -50,10 +53,8 @@ class Agente(Node):
     def __init__(self):
         super().__init__('ag')
         self.declare_parameter('estrategia', 'regla')
-        self.declare_parameter('modelo_vlm', 'qwen3-vl:4b-instruct')
         self.lock = threading.Lock()
         self.llm = ThreadPoolExecutor(max_workers=1)  # el LLM nunca bloquea el árbitro
-        self.api_key = os.environ.get('GROQ_API_KEY', '')
         self.modo = 'ALTO'
         self.accion = 'ALTO'
         self.hasta = 0.0
@@ -83,8 +84,6 @@ class Agente(Node):
         self.create_subscription(String, 'car/decision', self.decision_cbk, 10)
         self.create_timer(0.2, self.arbitrar)  # 5 Hz: el watchdog del carrito frena a los 500 ms
         self.create_timer(1.0, self.anunciar_mision)  # se repite para los pilotos que arrancan tarde
-        if not self.api_key:
-            self.get_logger().warn('Sin GROQ_API_KEY: las órdenes de texto darán ALTO')
 
     # --- Acciones públicas (las usará también GraphQL) ---
     def ordenar(self, frase):
@@ -93,7 +92,7 @@ class Agente(Node):
         return self.llm.submit(self._ordenar, frase)
 
     def _ordenar(self, frase):
-        i = interpretar(frase, self.api_key)
+        i = self.interpretar(frase)
         self.get_logger().info(f'LLM → {i}')
         self.ultima_intencion = {'frase': frase, **i}
         self.registro.guardar('orden', self.ultima_intencion)
@@ -157,14 +156,22 @@ class Agente(Node):
         self.calibracion = json.loads(msg.data)
         self.calibrada.set()
 
+    def interpretar(self, frase):
+        """Servicio de lenguaje (LLM): frase → intención validada. Si no responde, ALTO."""
+        try:
+            i = graphql(LENGUAJE_URL, 'query($t: String!) { interpretar(texto: $t) '
+                        '{ tipo accion segundos objetivo razon } }', {'t': frase}, timeout=20)['interpretar']
+        except Exception as e:
+            return alto(f'servicio de lenguaje no disponible: {e}')
+        return i
+
     def describir(self, pregunta='¿Qué ves?'):
-        """El VLM describe el último frame de la cámara: {texto, objetos, latencia}."""
-        msg = self.imagen
-        if msg is None:
-            return {'texto': 'Todavía no hay imagen de la cámara.', 'objetos': [], 'latencia': 0.0}
-        texto, objetos, segundos = describir(self.get_parameter('modelo_vlm').value, pregunta,
-                                             jpeg_b64(self.bridge.imgmsg_to_cv2(msg, 'bgr8')))
-        d = {'texto': texto, 'objetos': objetos, 'latencia': round(segundos, 2)}
+        """Servicio de visión (VLM): describe lo que ve la cámara ahora → {texto, objetos, latencia}."""
+        try:
+            d = graphql(VISION_URL, 'mutation($p: String!) { describir(pregunta: $p) { texto objetos latencia } }',
+                        {'p': pregunta}, timeout=40)['describir']
+        except Exception as e:
+            d = {'texto': f'Servicio de visión no disponible: {e}', 'objetos': [], 'latencia': 0.0}
         self.registro.guardar('descripcion', {'pregunta': pregunta, **d})
         return d
 
@@ -233,12 +240,8 @@ def main(args=None):
     nodo = Agente()
     ejecutor = MultiThreadedExecutor()
     ejecutor.add_node(nodo)
-    from carrito_ag.api import crear_app  # aquí y no arriba: api.py importa de este módulo
-    # 127.0.0.1 por defecto: la API mueve el carrito y no tiene usuarios; el front la expone por su proxy
-    servidor = uvicorn.Server(uvicorn.Config(crear_app(nodo), host=os.environ.get('AG_HOST', '127.0.0.1'),
-                                             port=int(os.environ.get('AG_PORT', '8000')), log_level='warning'))
-    threading.Thread(target=servidor.run, daemon=True).start()
-    nodo.get_logger().info('GraphQL en http://%s:%s/graphql' % (servidor.config.host, servidor.config.port))
+    from carrito_ag.api import crear_schema  # aquí y no arriba: api.py importa de este módulo
+    servir(crear_schema(nodo), 'Subgrafo robot (AG)', 'AG_PORT', 8000, nodo.get_logger().info)
     try:
         ejecutor.spin()
     except KeyboardInterrupt:

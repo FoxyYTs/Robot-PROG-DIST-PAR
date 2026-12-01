@@ -21,6 +21,9 @@ def generate_launch_description():
         DeclareLaunchArgument('modelo', default_value='qwen3-vl:4b-instruct', description='modelo de Ollama'),
         DeclareLaunchArgument('estrategia', default_value='regla', description='regla | vlm | vla por defecto en misiones'),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
+        # Subgrafos que el gateway (Apollo, :4000) compone con el del AG: lenguaje (LLM) y visión (VLM)
+        Node(package='carrito_ag', executable='lenguaje', output='screen'),
+        Node(package='carrito_ag', executable='vision', output='screen', parameters=[sim_time, modelo]),
         Node(package='carrito_ag', executable='ag', output='screen',
              parameters=[sim_time, {'estrategia': LaunchConfiguration('estrategia')}]),
         piloto('carrito_sim', 'seguidor', 'regla'),
