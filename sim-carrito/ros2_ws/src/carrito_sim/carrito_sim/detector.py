@@ -28,6 +28,29 @@ COLORES = {
 }
 
 
+# Marcadores ArUco (DICT_4X4_50) de los lugares: no dependen del tono de la luz. Si el del objetivo se ve, manda
+# sobre el color. Se imprimen de ~10 cm con borde blanco (vault: material/Marcadores-ArUco-Casa.pdf).
+MARCADORES = {'bano': 1, 'dormitorio': 2, 'sala': 3}
+_DICCIONARIO = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+_PARAMETROS = cv2.aruco.DetectorParameters_create()
+
+
+def buscar_marcador(bgr, objetivo):
+    """(x, area, contorno) del marcador ArUco del objetivo, o None. Mismo formato que buscar_objetivo."""
+    if objetivo not in MARCADORES:
+        return None
+    esquinas, ids, _ = cv2.aruco.detectMarkers(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY), _DICCIONARIO,
+                                                parameters=_PARAMETROS)
+    if ids is None:
+        return None
+    alto, ancho = bgr.shape[:2]
+    for c, i in zip(esquinas, ids.flatten()):
+        if i == MARCADORES[objetivo]:
+            pts = c.reshape(-1, 2)
+            return pts[:, 0].mean() / ancho * 2 - 1, cv2.contourArea(pts) / (alto * ancho), pts.astype(np.int32).reshape(-1, 1, 2)
+    return None
+
+
 def rango_desde_muestra(hsv, margen_h=6):
     """Rangos HSV para los píxeles de una muestra (N×3). El tono es circular (0 = 180): si la muestra cruza
     el borde (rojos), se calcula corrido 90 y el resultado puede salir en dos tramos."""
@@ -128,7 +151,7 @@ class Detector(Node):
     def imagen_cbk(self, msg):
         bgr = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
         self.ultimo = bgr.copy()
-        pelota = buscar_objetivo(bgr, self.objetivo, self.colores)
+        pelota = buscar_marcador(bgr, self.objetivo) or buscar_objetivo(bgr, self.objetivo, self.colores)
         p = Point()  # z = 1 si se ve el objetivo
         if pelota:
             p.x, p.y, contorno = pelota

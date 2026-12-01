@@ -104,3 +104,14 @@ def test_rango_desde_muestra():
     rojo = np.array([[h % 180, 200, 150] for h in range(174, 187)] * 10)
     tramos = rango_desde_muestra(rojo)
     assert len(tramos) == 2 and all(a[0] - b[0] < 30 for b, a in tramos)
+
+
+def test_buscar_marcador():
+    from carrito_sim.detector import MARCADORES, buscar_marcador, _DICCIONARIO
+    img = np.full((240, 320, 3), 255, np.uint8)
+    marca = cv2.aruco.drawMarker(_DICCIONARIO, MARCADORES['dormitorio'], 60)
+    img[90:150, 200:260] = cv2.cvtColor(marca, cv2.COLOR_GRAY2BGR)  # a la derecha, con borde blanco
+    x, area, _ = buscar_marcador(img, 'dormitorio')
+    assert 0.3 < x < 0.6 and 0.03 < area < 0.06
+    assert buscar_marcador(img, 'bano') is None        # otro marcador
+    assert buscar_marcador(img, 'pelota_roja') is None  # la pelota no tiene marcador
