@@ -165,6 +165,13 @@ bool iniciar_camara() {
   // La cámara va montada de cabeza en el carrito: voltear + espejar = girar 180° en el propio sensor
   s->set_vflip(s, 1);
   s->set_hmirror(s, 1);
+  // Poca luz (junto al piso) salía casi negro: la exposición no pasa de un frame, así que se gana con ganancia.
+  // En el OV3660 set_gainceiling escribe el valor crudo (16 = 1x): el "128X" del enum (6) era <1x y oscurecía.
+  // 1023 (~64x) deja que la ganancia automática suba con poca luz; brightness +1 aclara sin lavar la imagen.
+  s->set_exposure_ctrl(s, 1);
+  s->set_gain_ctrl(s, 1);
+  s->set_gainceiling(s, (gainceiling_t)1023);
+  s->set_brightness(s, 1);
   delay(100);
   return true;
 }

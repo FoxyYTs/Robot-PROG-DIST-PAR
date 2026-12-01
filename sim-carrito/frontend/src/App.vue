@@ -131,8 +131,8 @@ async function ordenar() {
 }
 
 const detener = () => accion(() => gql(`mutation { detener { ${ESTADO} } }`))
-// Giros cortos: 1 s girando en el piso es casi media vuelta; 0,3 s da pasos que se pueden controlar
-const SEGUNDOS = { ADELANTE: 1, ATRAS: 1, IZQUIERDA: 0.3, DERECHA: 0.3 }
+// Giros cortos: 1 s girando en el piso es casi media vuelta; 0,2 s (mínimo de la API) da pasos controlables
+const SEGUNDOS = { ADELANTE: 1, ATRAS: 1, IZQUIERDA: 0.2, DERECHA: 0.2 }
 const mover = (a) => accion(() => gql('mutation($a: String!, $s: Float!) { mover(accion: $a, segundos: $s) { modo } }',
   { a, s: SEGUNDOS[a] }))
 const mision = (o) => accion(() => gql(

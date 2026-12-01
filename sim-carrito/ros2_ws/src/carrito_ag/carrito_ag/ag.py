@@ -106,6 +106,7 @@ class Agente(Node):
         self.registro.guardar('mover', {'accion': accion, 'segundos': segundos})
         self.anunciar_mision()
         self.arbitrar()  # sin esperar el siguiente tick de 200 ms
+        threading.Timer(segundos, self.arbitrar).start()  # ALTO justo al terminar, no en el tick siguiente
 
     def iniciar_mision(self, objetivo, estrategia=None):
         estrategia = estrategia or self.get_parameter('estrategia').value
