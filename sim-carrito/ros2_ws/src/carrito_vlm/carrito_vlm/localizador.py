@@ -16,14 +16,17 @@ from cv_bridge import CvBridge
 from geometry_msgs.msg import Point
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import Image, Range
 from std_msgs.msg import String
 
 from carrito_vlm.vlm import jpeg_b64, ubicar
 
 REVISION_S = 4.0   # con el objeto a la vista, el VLM lo vuelve a ubicar cada tanto (el tracker deriva)
-PASO_GIRO_S = 0.6  # si el VLM no lo ve: girar este tiempo y volver a mirar
+PASO_GIRO_S = 0.25  # si el VLM no lo ve: girar ~40° (en el piso 1 s ≈ media vuelta) y volver a mirar; más se salta el objeto
 QUIETO_S = 0.4     # tras el giro, dejar que la imagen se asiente antes de preguntar
+# Al llegar el objeto llena la imagen y el VLM ya no lo reconoce (pasó con la caneca a 18 cm): si se vio hace poco
+# y el ultrasónico marca cerca, la misión está cumplida y no se vuelve a buscar hasta alejarse.
+LLEGADA_CM, VISTO_S, ALEJADO_CM = 30, 6.0, 45
 
 
 def objeto_de(mision):
@@ -50,10 +53,14 @@ class Localizador(Node):
         self.tracker = None
         self.ultima_ubicacion = 0.0
         self.girar_hasta = 0.0
+        self.visto = 0.0        # cuándo se vio por última vez (tracker o VLM)
+        self.llegado = False
+        self.distancia_cm = 999.0
         self.pub = self.create_publisher(Point, 'car/objetivo', 10)
         self.pub_decision = self.create_publisher(String, 'car/decision', 10)
         self.create_subscription(String, 'ag/mision', self.mision_cbk, 10)
         self.create_subscription(Image, 'car/image_raw', self.imagen_cbk, qos_profile_sensor_data)
+        self.create_subscription(Range, 'car/distancia', self.distancia_cbk, qos_profile_sensor_data)
         threading.Thread(target=self.ciclo, daemon=True).start()
 
     def mision_cbk(self, msg):
@@ -65,6 +72,12 @@ class Localizador(Node):
             self.get_logger().info(f'Buscando objeto: {objeto}' if objeto else 'Sin objeto que buscar')
             with self.lock:
                 self.objeto, self.tracker, self.ultima_ubicacion = objeto, None, 0.0
+                self.llegado, self.visto = False, 0.0
+
+    def distancia_cbk(self, msg):
+        self.distancia_cm = msg.range * 100 if msg.range == msg.range and msg.range < 10 else 999.0  # inf/NaN = lejos
+        if self.llegado and self.distancia_cm > ALEJADO_CM:
+            self.llegado = False  # se alejó (o lo movieron): volver a buscar
 
     def imagen_cbk(self, msg):
         frame = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
@@ -74,6 +87,13 @@ class Localizador(Node):
             return
         p = Point()
         with self.lock:
+            if not self.llegado and self.distancia_cm <= LLEGADA_CM and time.monotonic() - self.visto < VISTO_S:
+                self.llegado, self.tracker = True, None
+                self.decision('LLEGUE', f'{self.objeto} a {self.distancia_cm:.0f} cm', 0.0, True)
+            if self.llegado:
+                p.x, p.z = 0.0, 2.0  # visible y centrado: el seguidor queda en ALTO por el ultrasónico
+                self.pub.publish(p)
+                return
             if self.tracker is not None:
                 ok, (x, y, w, h) = self.tracker.update(frame)
                 if ok and w > 0 and h > 0:
@@ -81,6 +101,7 @@ class Localizador(Node):
                     p.x = (x + w / 2) / ancho * 2 - 1
                     p.y = w * h / (ancho * alto)
                     p.z = 2.0  # la caja del tracker no crece al acercarse: la llegada la decide el ultrasónico
+                    self.visto = time.monotonic()
                 else:
                     self.tracker = None  # perdido: que el VLM lo busque otra vez
                     p.z = 0.5
@@ -91,7 +112,7 @@ class Localizador(Node):
     def ciclo(self):
         while rclpy.ok():
             objeto = self.objeto
-            if not objeto or not self.buffer or time.monotonic() < self.girar_hasta + QUIETO_S or (
+            if not objeto or self.llegado or not self.buffer or time.monotonic() < self.girar_hasta + QUIETO_S or (
                     self.tracker is not None and time.monotonic() - self.ultima_ubicacion < REVISION_S):
                 time.sleep(0.1)
                 continue
@@ -102,13 +123,14 @@ class Localizador(Node):
                 continue  # la misión cambió mientras preguntaba
             if caja is None:
                 with self.lock:
-                    if self.tracker is None:  # no lo vio: girar un paso y volver a mirar
+                    if self.tracker is None and not self.llegado:  # no lo vio: girar un paso y volver a mirar
                         self.girar_hasta = time.monotonic() + PASO_GIRO_S
                 self.decision('BUSCAR', f'no veo {objeto}: giro un paso', segundos, True)
                 continue
             tracker = self.nuevo_tracker(frame, caja, n0)
             with self.lock:
                 self.tracker, self.ultima_ubicacion = tracker, time.monotonic()
+                self.visto = time.monotonic()
             self.decision('ACERCARSE' if tracker else 'BUSCAR',
                           f'{objeto} en x={caja[0]:.2f}–{caja[2]:.2f}' + ('' if tracker else ' (el tracker no lo siguió)'),
                           segundos, True)
