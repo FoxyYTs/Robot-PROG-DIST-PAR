@@ -16,7 +16,7 @@ AREA_MIN = 0.0003  # fracción de la imagen; la pelota a ~3 m ocupa ~0,0015
 COLORES = {
     'pelota_roja': [((0, 120, 70), (8, 255, 255)), ((172, 120, 70), (180, 255, 255))],  # el rojo está en los dos extremos
     'bano': [((100, 150, 70), (130, 255, 255))],        # azul
-    'dormitorio': [((45, 150, 70), (80, 255, 255))],    # verde
+    'dormitorio': [((40, 150, 70), (95, 255, 255))],    # verde; hasta 95 para verdes azulados (caneca real: H 69-81)
     'sala': [((20, 150, 150), (35, 255, 255))],         # amarillo
 }
 
