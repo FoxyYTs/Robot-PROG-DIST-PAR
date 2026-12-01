@@ -14,5 +14,6 @@ setup(
         'hibrido = carrito_vlm.hibrido:main',
         'evaluar = carrito_vlm.evaluar:main',
         'benchmark = carrito_vlm.benchmark:main',
+        'localizador = carrito_vlm.localizador:main',
     ]},
 )

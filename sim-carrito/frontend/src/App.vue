@@ -41,6 +41,13 @@
         <p>{{ intencion.razon }}</p>
       </div>
 
+      <button class="describir" :disabled="describiendo" @click="describir">{{ describiendo ? 'Mirando…' : '¿Qué ves?' }}</button>
+      <div v-if="descripcion" class="intencion">
+        <b>Veo</b> <span>{{ descripcion.latencia.toFixed(1) }} s</span>
+        <p>{{ descripcion.texto }}</p>
+        <p v-if="descripcion.objetos.length">Objetos: {{ descripcion.objetos.join(', ') }}</p>
+      </div>
+
       <button class="alto" @click="detener">ALTO <small>Esc</small></button>
 
       <div class="manual">
@@ -63,7 +70,9 @@
             <option value="bano">baño (azul)</option>
             <option value="dormitorio">dormitorio (verde)</option>
             <option value="sala">sala (amarillo)</option>
+            <option value="objeto">otro objeto…</option>
           </select>
+          <input v-if="objetivo === 'objeto'" v-model="objeto" maxlength="30" placeholder="zapato, silla…" aria-label="Objeto" />
           <button @click="mision(objetivo)">Ir</button>
         </div>
         <button class="calibrar" @click="calibrar">Calibrar el color con lo que ve la cámara</button>
@@ -111,6 +120,9 @@ const intencion = ref(null)
 const estrategia = ref('regla')
 const objetivo = ref('pelota_roja')
 const calibracion = ref('')
+const objeto = ref('')
+const descripcion = ref(null)
+const describiendo = ref(false)
 const decisiones = ref([])
 const historial = ref([])
 const error = ref('')
@@ -144,7 +156,14 @@ const SEGUNDOS = { ADELANTE: 1, ATRAS: 1, IZQUIERDA: 0.2, DERECHA: 0.2 }
 const mover = (a) => accion(() => gql('mutation($a: String!, $s: Float!) { mover(accion: $a, segundos: $s) { modo } }',
   { a, s: SEGUNDOS[a] }))
 const mision = (o) => accion(() => gql(
-  'mutation($o: String!, $e: String) { iniciarMision(objetivo: $o, estrategia: $e) { modo } }', { o, e: estrategia.value }))
+  'mutation($o: String!, $e: String, $b: String) { iniciarMision(objetivo: $o, estrategia: $e, objeto: $b) { modo } }',
+  { o, e: estrategia.value, b: o === 'objeto' ? objeto.value : null }))
+async function describir() {
+  describiendo.value = true
+  const d = await accion(() => gql('mutation { describir { texto objetos latencia } }'))
+  describiendo.value = false
+  if (d) descripcion.value = d.describir
+}
 
 async function cargarHistorial() {
   const d = await gql('{ historial(limite: 15) { ts tipo datos } }').catch(() => null)
@@ -237,6 +256,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .manual { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-areas: ". a ." "i t d"; gap: 6px; max-width: 220px; margin: 0 auto 14px; }
 .manual button { font-size: 1.2rem; padding: 10px; }
 .calibrar { margin-top: 8px; width: 100%; }
+.describir { margin-top: 10px; width: 100%; }
 .calibracion { color: var(--suave); font-size: .85rem; margin: 6px 0 0; }
 .error { color: var(--alto); margin: 10px 0 0; }
 .vacio { color: var(--suave); }

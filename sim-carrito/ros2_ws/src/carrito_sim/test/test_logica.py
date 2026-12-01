@@ -115,3 +115,9 @@ def test_buscar_marcador():
     assert 0.3 < x < 0.6 and 0.03 < area < 0.06
     assert buscar_marcador(img, 'bano') is None        # otro marcador
     assert buscar_marcador(img, 'pelota_roja') is None  # la pelota no tiene marcador
+
+
+def test_esperar_al_vlm():
+    from carrito_sim.seguidor import ESPERAR
+    assert decidir(ESPERAR, 999) == ALTO
+    assert decidir(None, 999) == IZQUIERDA

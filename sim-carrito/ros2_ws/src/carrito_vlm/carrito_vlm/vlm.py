@@ -71,3 +71,58 @@ def consultar(modelo, sistema, texto, imagen_b64, clave, opciones, timeout=10):
         return None, f'error: {e}', time.monotonic() - inicio
     opcion, razon = parsear(contenido, clave, opciones)
     return opcion, razon, time.monotonic() - inicio
+
+
+def pedir_json(modelo, texto, imagen_b64, timeout=20, num_predict=200):
+    """Imagen + pregunta → (dict o None, motivo, segundos). Nunca lanza excepción."""
+    cuerpo = json.dumps({
+        'model': modelo, 'stream': False, 'format': 'json', 'keep_alive': '30m',
+        'options': {'temperature': 0, 'num_predict': num_predict, 'num_ctx': 2048},
+        'messages': [{'role': 'user', 'content': texto, 'images': [imagen_b64]}],
+    }).encode()
+    peticion = urllib.request.Request(f'{OLLAMA_URL}/api/chat', cuerpo, {'Content-Type': 'application/json'})
+    inicio = time.monotonic()
+    try:
+        with urllib.request.urlopen(peticion, timeout=timeout) as r:
+            contenido = json.load(r)['message']['content']
+        m = re.search(r'\{.*\}', contenido, re.S)
+        datos = json.loads(m.group(0)) if m else None
+    except Exception as e:
+        return None, f'error: {e}', time.monotonic() - inicio
+    if not isinstance(datos, dict):
+        return None, 'sin JSON', time.monotonic() - inicio
+    return datos, '', time.monotonic() - inicio
+
+
+def caja_valida(datos):
+    """bbox_2d del VLM (0-1000) → (x1, y1, x2, y2) en fracción de la imagen, o None si no la encontró."""
+    if not isinstance(datos, dict) or datos.get('found') is not True:
+        return None
+    caja = datos.get('bbox_2d')
+    if not (isinstance(caja, list) and len(caja) == 4 and all(isinstance(v, (int, float)) for v in caja)):
+        return None
+    x1, y1, x2, y2 = (min(max(float(v), 0), 1000) / 1000 for v in caja)
+    if x2 - x1 < 0.02 or y2 - y1 < 0.02 or (x2 - x1) * (y2 - y1) > 0.95:  # vacía, o "toda la imagen" = no lo vio
+        return None
+    return x1, y1, x2, y2
+
+
+def ubicar(modelo, objeto, imagen_b64, timeout=20):
+    """Caja del objeto en la imagen (fracciones) o None, y los segundos que tardó el VLM."""
+    texto = (f'Find the {objeto} in this image from a small robot camera near the floor. Answer only JSON: '
+             '{"found": true or false, "bbox_2d": [x1, y1, x2, y2], "label": "..."} with coordinates '
+             'normalized 0-1000. If it is not clearly visible, found=false.')
+    datos, _, segundos = pedir_json(modelo, texto, imagen_b64, timeout, num_predict=80)
+    return caja_valida(datos), segundos
+
+
+def describir(modelo, pregunta, imagen_b64, timeout=30):
+    """Descripción en español de lo que ve la cámara: (texto, objetos, segundos)."""
+    texto = (f'{pregunta}\nEres la cámara de un carrito robot pequeño, a ras del piso. Responde solo JSON: '
+             '{"descripcion": "2 o 3 frases en español de lo que ves y a qué distancia aproximada", '
+             '"objetos": ["objetos visibles, en español, de más cercano a más lejano"]}')
+    datos, motivo, segundos = pedir_json(modelo, texto, imagen_b64, timeout, num_predict=220)
+    if not datos:
+        return f'No pude describir la imagen ({motivo}).', [], segundos
+    objetos = [str(o) for o in datos.get('objetos', []) if isinstance(o, (str, int, float))][:12]
+    return str(datos.get('descripcion', '')).strip() or 'Sin descripción.', objetos, segundos

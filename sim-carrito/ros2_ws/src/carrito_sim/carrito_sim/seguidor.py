@@ -15,6 +15,7 @@ CENTRADA = 0.3       # |x| menor que esto cuenta como pelota al frente; mayor qu
 LLEGADA_CM = 25      # un poco antes del freno de 20 cm del puente
 AREA_LLEGADA = 0.15  # la pelota a ~25 cm ocupa ~0,2 de la imagen
 AREA_CERCA = 0.05    # a ~50 cm; si el ultrasónico ve algo cerca y la pelota es más chica, es otra cosa
+ESPERAR = 'esperar'  # el localizador espera al VLM (z = 0,5 en /car/objetivo): quedarse quieto
 EVADIR = -1          # no es un código del carrito: pide la maniobra de esquivar
 # shortcut: maniobra a ciegas de 0,2 s por paso (~15 cm atrás, ~45°, ~40 cm), el VLM debería elegir por dónde rodear
 MANIOBRA = [ATRAS] * 3 + [None] * 4 + [ADELANTE] * 8  # None = girar hacia el lado de turno
@@ -22,6 +23,8 @@ MANIOBRA = [ATRAS] * 3 + [None] * 4 + [ADELANTE] * 8  # None = girar hacia el la
 
 def decidir(pelota, distancia_cm):
     """pelota = (x, area) o None; distancia_cm la del ultrasónico (999 = sin eco)."""
+    if pelota == ESPERAR:
+        return ALTO
     if pelota is None:
         return IZQUIERDA  # buscar girando
     x, area = pelota
@@ -50,7 +53,7 @@ class Seguidor(Node):
         self.create_timer(0.2, self.publicar)  # 5 Hz: el watchdog del puente frena a los 500 ms
 
     def pelota_cbk(self, msg):
-        self.pelota = (msg.x, msg.y) if msg.z else None
+        self.pelota = (msg.x, msg.y) if msg.z > 0.9 else (ESPERAR if msg.z > 0.4 else None)
 
     def distancia_cbk(self, msg):
         self.distancia = msg.range * 100 if math.isfinite(msg.range) else 999

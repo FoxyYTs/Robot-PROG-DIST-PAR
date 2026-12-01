@@ -26,4 +26,6 @@ def generate_launch_description():
         piloto('carrito_sim', 'seguidor', 'regla'),
         piloto('carrito_vlm', 'hibrido', 'vlm', [modelo]),
         piloto('carrito_vlm', 'piloto', 'vla', [modelo]),
+        # Cualquier objeto (misiones 'objeto:<nombre>'): el VLM lo ubica y un tracker lo sigue en /car/objetivo
+        Node(package='carrito_vlm', executable='localizador', output='screen', parameters=[sim_time, modelo]),
     ])

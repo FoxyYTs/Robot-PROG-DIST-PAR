@@ -33,6 +33,9 @@ class AgFalso:
         self.llamadas.append(('mision', objetivo, estrategia))
         self.mision = {'objetivo': objetivo, 'estrategia': estrategia or 'regla', 'mision': 'x'}
 
+    def describir(self, pregunta):
+        return {'texto': f'veo el piso ({pregunta})', 'objetos': ['zapato'], 'latencia': 4.2}
+
     def calibrar(self, objetivo):
         return {'objetivo': objetivo, 'rangos': [[[40, 100, 40], [95, 255, 255]]], 'cobertura': 0.9}
 
@@ -97,3 +100,13 @@ def test_calibrar():
     r = correr(s, 'mutation { calibrar(objetivo: "dormitorio") }')
     assert r.errors is None and 'H 40–95' in r.data['calibrar'] and '90%' in r.data['calibrar']
     assert correr(s, 'mutation { calibrar(objetivo: "cocina") }').errors
+
+
+def test_objeto_y_describir():
+    ag = AgFalso()
+    s = crear_schema(ag)
+    r = correr(s, 'mutation { iniciarMision(objetivo: "objeto", objeto: "Silla") { modo } }')
+    assert r.errors is None and ag.llamadas[-1] == ('mision', 'objeto:silla', None)
+    assert correr(s, 'mutation { iniciarMision(objetivo: "objeto", objeto: "x; drop") { modo } }').errors
+    r = correr(s, 'mutation { describir { texto objetos latencia } }')
+    assert r.data['describir'] == {'texto': 'veo el piso (¿Qué ves?)', 'objetos': ['zapato'], 'latencia': 4.2}

@@ -10,7 +10,7 @@ from strawberry.fastapi import GraphQLRouter
 from strawberry.scalars import JSON
 
 from carrito_ag.ag import ESTRATEGIAS
-from carrito_ag.llm import ACCIONES, OBJETIVOS, SEG_MAX, SEG_MIN
+from carrito_ag.llm import ACCIONES, OBJETIVOS, OBJETO_VALIDO, SEG_MAX, SEG_MIN
 
 
 @strawberry.type
@@ -51,6 +51,13 @@ class Decision:
     razon: str
     latencia: float
     valida: bool
+
+
+@strawberry.type
+class Descripcion:
+    texto: str
+    objetos: List[str]
+    latencia: float
 
 
 @strawberry.type
@@ -98,14 +105,26 @@ def crear_schema(ag):
             ag.mover(accion, min(max(segundos, SEG_MIN), SEG_MAX))
             return a_estado(ag.estado())
 
-        @strawberry.mutation(description='Misión sin LLM; estrategia: regla | vlm | vla')
-        def iniciar_mision(self, objetivo: str, estrategia: Optional[str] = None) -> Estado:
-            if objetivo not in OBJETIVOS:
-                raise ValueError(f'objetivo inválido; usa uno de {list(OBJETIVOS)}')
+        @strawberry.mutation(description='Misión sin LLM; estrategia: regla | vlm | vla. objetivo "objeto" + objeto = cualquier cosa')
+        def iniciar_mision(self, objetivo: str, estrategia: Optional[str] = None, objeto: Optional[str] = None) -> Estado:
+            if objetivo == 'objeto':
+                objeto = (objeto or '').strip().lower()
+                if not OBJETO_VALIDO.match(objeto):
+                    raise ValueError('objeto inválido: solo letras y espacios, 2 a 30')
+                objetivo = f'objeto:{objeto}'
+            elif objetivo not in OBJETIVOS:
+                raise ValueError(f'objetivo inválido; usa uno de {list(OBJETIVOS)} u "objeto"')
             if estrategia is not None and estrategia not in ESTRATEGIAS:
                 raise ValueError(f'estrategia inválida; usa una de {ESTRATEGIAS}')
             ag.iniciar_mision(objetivo, estrategia)
             return a_estado(ag.estado())
+
+        @strawberry.mutation(description='El VLM describe lo que ve la cámara ahora (~5 s)')
+        async def describir(self, pregunta: str = '¿Qué ves?') -> Descripcion:
+            if len(pregunta) > 200:
+                raise ValueError('pregunta de más de 200 caracteres')
+            d = await asyncio.to_thread(ag.describir, pregunta)
+            return Descripcion(**d)
 
         @strawberry.mutation(description='Toma el color del centro de la cámara como el del objetivo (calibración en el sitio)')
         async def calibrar(self, objetivo: str) -> str:

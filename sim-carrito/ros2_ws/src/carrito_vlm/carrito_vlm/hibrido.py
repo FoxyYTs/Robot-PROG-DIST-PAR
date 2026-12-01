@@ -98,7 +98,7 @@ class Hibrido(Node):
         self.distancia = msg.range * 100 if math.isfinite(msg.range) else SIN_ECO
 
     def pelota_cbk(self, msg):
-        self.pelota = (msg.x, msg.y) if msg.z else None
+        self.pelota = (msg.x, msg.y) if msg.z > 0.9 else None  # 0,5 = el localizador espera al VLM
 
     def consultar_vlm(self, evento, detener):
         if self.consultando or self.imagen is None:

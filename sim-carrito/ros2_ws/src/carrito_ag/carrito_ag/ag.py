@@ -25,7 +25,8 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, Range
 from std_msgs.msg import String, UInt8
 
-from carrito_ag.llm import ACCIONES, OBJETIVOS, interpretar
+from carrito_ag.llm import ACCIONES, OBJETIVOS, OBJETO_VALIDO, interpretar
+from carrito_vlm.vlm import describir, jpeg_b64
 from carrito_ag.registro import Registro
 
 ESTRATEGIAS = ['regla', 'vlm', 'vla']  # regla = seguidor.py, vlm = hibrido.py, vla = piloto.py
@@ -49,6 +50,7 @@ class Agente(Node):
     def __init__(self):
         super().__init__('ag')
         self.declare_parameter('estrategia', 'regla')
+        self.declare_parameter('modelo_vlm', 'qwen3-vl:4b-instruct')
         self.lock = threading.Lock()
         self.llm = ThreadPoolExecutor(max_workers=1)  # el LLM nunca bloquea el árbitro
         self.api_key = os.environ.get('GROQ_API_KEY', '')
@@ -99,6 +101,10 @@ class Agente(Node):
             self.mover(i['accion'], i['segundos'])
         elif i['tipo'] == 'MISION':
             self.iniciar_mision(i['objetivo'])
+        elif i['tipo'] == 'DESCRIBIR':
+            d = self.describir(frase)
+            i = {**i, 'razon': d['texto'] + (f" (veo: {', '.join(d['objetos'])})" if d['objetos'] else '')}
+            self.ultima_intencion = {'frase': frase, **i}
         elif i['tipo'] == 'ALTO':
             self.detener()
         # NINGUNA: no cambia lo que esté haciendo
@@ -114,12 +120,18 @@ class Agente(Node):
 
     def iniciar_mision(self, objetivo, estrategia=None):
         estrategia = estrategia or self.get_parameter('estrategia').value
-        if objetivo not in OBJETIVOS or estrategia not in ESTRATEGIAS:
+        objeto = objetivo.split(':', 1)[1] if objetivo.startswith('objeto:') else None
+        if objeto is not None:
+            # El localizador (VLM + tracker) ve el objeto y 'regla' se acerca; los pilotos VLM no compiten por la GPU
+            texto, estrategia = f'acércate a {objeto} y detente frente a él, sin chocarlo', 'regla'
+        if (objeto is None and objetivo not in OBJETIVOS) or (objeto is not None and not OBJETO_VALIDO.match(objeto)) \
+                or estrategia not in ESTRATEGIAS:
             self.get_logger().error(f'Misión inválida: {objetivo}/{estrategia}')
             return self.detener()
         with self.lock:
             self.modo = 'MISION'
-            self.mision = {'objetivo': objetivo, 'estrategia': estrategia, 'mision': OBJETIVOS[objetivo]}
+            self.mision = {'objetivo': objetivo, 'estrategia': estrategia,
+                           'mision': texto if objeto is not None else OBJETIVOS[objetivo]}
         self.get_logger().info(f'Misión {objetivo} con {estrategia}')
         self.registro.guardar('mision', self.mision)
         self.anunciar_mision()
@@ -144,6 +156,17 @@ class Agente(Node):
     def calibracion_cbk(self, msg):
         self.calibracion = json.loads(msg.data)
         self.calibrada.set()
+
+    def describir(self, pregunta='¿Qué ves?'):
+        """El VLM describe el último frame de la cámara: {texto, objetos, latencia}."""
+        msg = self.imagen
+        if msg is None:
+            return {'texto': 'Todavía no hay imagen de la cámara.', 'objetos': [], 'latencia': 0.0}
+        texto, objetos, segundos = describir(self.get_parameter('modelo_vlm').value, pregunta,
+                                             jpeg_b64(self.bridge.imgmsg_to_cv2(msg, 'bgr8')))
+        d = {'texto': texto, 'objetos': objetos, 'latencia': round(segundos, 2)}
+        self.registro.guardar('descripcion', {'pregunta': pregunta, **d})
+        return d
 
     def estado(self):
         return {'modo': self.modo, 'orden': ACCIONES[self.codigo], 'codigo': self.codigo,

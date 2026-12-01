@@ -123,8 +123,12 @@ class Detector(Node):
             objetivo = json.loads(msg.data).get('objetivo')
         except (json.JSONDecodeError, AttributeError):
             return
-        if objetivo in COLORES and objetivo != self.objetivo:
-            self.get_logger().info(f'Buscando {objetivo}')
+        if isinstance(objetivo, str) and objetivo.startswith('objeto:'):
+            objetivo = None  # cualquier objeto lo ubica el localizador (VLM + tracker): este detector se pausa
+        if objetivo is not None and objetivo not in COLORES:
+            return
+        if objetivo != self.objetivo:  # None = sin misión o con objeto libre: no publica /car/objetivo
+            self.get_logger().info(f'Buscando {objetivo}' if objetivo else 'En pausa')
             self.objetivo = objetivo
 
     def calibrar_cbk(self, msg):
@@ -151,6 +155,8 @@ class Detector(Node):
     def imagen_cbk(self, msg):
         bgr = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
         self.ultimo = bgr.copy()
+        if self.objetivo is None:
+            return
         pelota = buscar_marcador(bgr, self.objetivo) or buscar_objetivo(bgr, self.objetivo, self.colores)
         p = Point()  # z = 1 si se ve el objetivo
         if pelota:

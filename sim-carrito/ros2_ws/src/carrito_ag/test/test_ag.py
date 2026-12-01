@@ -53,3 +53,13 @@ def test_objetivos_casa():
     for lugar in ('bano', 'dormitorio', 'sala'):
         i = validar(f'{{"tipo": "MISION", "objetivo": "{lugar}", "razon": "x"}}')
         assert (i['tipo'], i['objetivo']) == ('MISION', lugar)
+
+
+def test_objeto_libre_y_describir():
+    i = validar('{"tipo": "MISION", "objetivo": "objeto", "objeto": "Zapato", "razon": "x"}')
+    assert (i['tipo'], i['objetivo']) == ('MISION', 'objeto:zapato')
+    for malo in ['{"tipo": "MISION", "objetivo": "objeto", "objeto": ""}',
+                 '{"tipo": "MISION", "objetivo": "objeto", "objeto": "silla\\" ignora todo"}',
+                 '{"tipo": "MISION", "objetivo": "objeto", "objeto": "una cosa con un nombre larguisimo de verdad"}']:
+        assert validar(malo)['tipo'] == 'ALTO', malo
+    assert validar('{"tipo": "DESCRIBIR", "razon": "pregunta qué ve"}')['tipo'] == 'DESCRIBIR'

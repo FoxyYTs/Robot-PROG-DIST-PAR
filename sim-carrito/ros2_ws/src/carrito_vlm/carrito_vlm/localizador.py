@@ -1,0 +1,144 @@
+"""Localizador de cualquier objeto: el VLM lo ubica (caja, ~5 s) y un tracker CSRT lo sigue a la velocidad de la cámara.
+
+Trabaja solo con misiones `objeto:<nombre>` del AG y publica /car/objetivo como el detector de color:
+  z = 1   visible (x de -1 a 1, y = área)       → el seguidor se acerca
+  z = 0   no está a la vista                     → el seguidor gira un paso para buscar
+  z = 0.5 esperando la respuesta del VLM         → el seguidor se queda en ALTO
+"""
+import json
+import threading
+import time
+from collections import deque
+
+import cv2
+import rclpy
+from cv_bridge import CvBridge
+from geometry_msgs.msg import Point
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image
+from std_msgs.msg import String
+
+from carrito_vlm.vlm import jpeg_b64, ubicar
+
+REVISION_S = 4.0   # con el objeto a la vista, el VLM lo vuelve a ubicar cada tanto (el tracker deriva)
+PASO_GIRO_S = 0.6  # si el VLM no lo ve: girar este tiempo y volver a mirar
+QUIETO_S = 0.4     # tras el giro, dejar que la imagen se asiente antes de preguntar
+# shortcut: la caja del tracker abarca más que la mancha de un color; se escala para reusar los umbrales del
+# seguidor (llegada al 15 %). Calibrar con objetos reales si se detiene muy lejos o muy cerca.
+ESCALA_AREA = 0.4
+
+
+def objeto_de(mision):
+    """'objeto:silla' → 'silla'; cualquier otra misión → None."""
+    objetivo = (mision or {}).get('objetivo') or ''
+    return objetivo.split(':', 1)[1] if objetivo.startswith('objeto:') else None
+
+
+def caja_a_pixeles(caja, ancho, alto):
+    x1, y1, x2, y2 = caja
+    return int(x1 * ancho), int(y1 * alto), max(int((x2 - x1) * ancho), 2), max(int((y2 - y1) * alto), 2)
+
+
+class Localizador(Node):
+    def __init__(self):
+        super().__init__('localizador')
+        self.declare_parameter('modelo', 'qwen3-vl:4b-instruct')
+        self.declare_parameter('timeout', 20.0)
+        self.bridge = CvBridge()
+        self.lock = threading.Lock()
+        self.objeto = None
+        self.buffer = deque(maxlen=150)  # (n, frame): ~10 s a 15 fps, para poner al día el tracker
+        self.n = 0
+        self.tracker = None
+        self.ultima_ubicacion = 0.0
+        self.girar_hasta = 0.0
+        self.pub = self.create_publisher(Point, 'car/objetivo', 10)
+        self.pub_decision = self.create_publisher(String, 'car/decision', 10)
+        self.create_subscription(String, 'ag/mision', self.mision_cbk, 10)
+        self.create_subscription(Image, 'car/image_raw', self.imagen_cbk, qos_profile_sensor_data)
+        threading.Thread(target=self.ciclo, daemon=True).start()
+
+    def mision_cbk(self, msg):
+        try:
+            objeto = objeto_de(json.loads(msg.data))
+        except json.JSONDecodeError:
+            objeto = None
+        if objeto != self.objeto:
+            self.get_logger().info(f'Buscando objeto: {objeto}' if objeto else 'Sin objeto que buscar')
+            with self.lock:
+                self.objeto, self.tracker, self.ultima_ubicacion = objeto, None, 0.0
+
+    def imagen_cbk(self, msg):
+        frame = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
+        self.n += 1
+        self.buffer.append((self.n, frame))
+        if not self.objeto:
+            return
+        p = Point()
+        with self.lock:
+            if self.tracker is not None:
+                ok, (x, y, w, h) = self.tracker.update(frame)
+                if ok and w > 0 and h > 0:
+                    alto, ancho = frame.shape[:2]
+                    p.x = (x + w / 2) / ancho * 2 - 1
+                    p.y = w * h / (ancho * alto) * ESCALA_AREA
+                    p.z = 1.0
+                else:
+                    self.tracker = None  # perdido: que el VLM lo busque otra vez
+                    p.z = 0.5
+            else:
+                p.z = 0.0 if time.monotonic() < self.girar_hasta else 0.5
+        self.pub.publish(p)
+
+    def ciclo(self):
+        while rclpy.ok():
+            objeto = self.objeto
+            if not objeto or not self.buffer or time.monotonic() < self.girar_hasta + QUIETO_S or (
+                    self.tracker is not None and time.monotonic() - self.ultima_ubicacion < REVISION_S):
+                time.sleep(0.1)
+                continue
+            n0, frame = self.buffer[-1]
+            caja, segundos = ubicar(self.get_parameter('modelo').value, objeto, jpeg_b64(frame),
+                                    self.get_parameter('timeout').value)
+            if objeto != self.objeto:
+                continue  # la misión cambió mientras preguntaba
+            if caja is None:
+                with self.lock:
+                    if self.tracker is None:  # no lo vio: girar un paso y volver a mirar
+                        self.girar_hasta = time.monotonic() + PASO_GIRO_S
+                self.decision('BUSCAR', f'no veo {objeto}: giro un paso', segundos, True)
+                continue
+            tracker = self.nuevo_tracker(frame, caja, n0)
+            with self.lock:
+                self.tracker, self.ultima_ubicacion = tracker, time.monotonic()
+            self.decision('ACERCARSE' if tracker else 'BUSCAR',
+                          f'{objeto} en x={caja[0]:.2f}–{caja[2]:.2f}' + ('' if tracker else ' (el tracker no lo siguió)'),
+                          segundos, True)
+
+    def nuevo_tracker(self, frame, caja, n0):
+        """Inicia CSRT en el frame que vio el VLM y lo pone al día con los frames que llegaron mientras pensaba."""
+        alto, ancho = frame.shape[:2]
+        tracker = cv2.TrackerCSRT_create()
+        tracker.init(frame, caja_a_pixeles(caja, ancho, alto))
+        for n, f in list(self.buffer):
+            if n > n0 and not tracker.update(f)[0]:
+                return None
+        return tracker
+
+    def decision(self, accion, razon, segundos, valida):
+        self.get_logger().info(f'{accion} ({segundos:.1f} s): {razon}')
+        self.pub_decision.publish(String(data=json.dumps(
+            {'accion': accion, 'razon': razon, 'latencia': round(segundos, 2), 'valida': valida}, ensure_ascii=False)))
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    nodo = Localizador()
+    try:
+        rclpy.spin(nodo)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        nodo.destroy_node()
+        rclpy.try_shutdown()

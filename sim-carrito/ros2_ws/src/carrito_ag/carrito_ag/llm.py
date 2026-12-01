@@ -10,7 +10,8 @@ GROQ_URL = os.environ.get('LLM_URL', 'https://api.groq.com/openai/v1/chat/comple
 MODELO = os.environ.get('GROQ_MODEL', 'qwen/qwen3.8-27b')
 
 ACCIONES = ['ALTO', 'ADELANTE', 'ATRAS', 'IZQUIERDA', 'DERECHA']  # índice = código de /car/command
-TIPOS = ['MOVER', 'MISION', 'ALTO', 'NINGUNA']
+TIPOS = ['MOVER', 'MISION', 'DESCRIBIR', 'ALTO', 'NINGUNA']
+OBJETO_VALIDO = re.compile(r'^[a-záéíóúñü ]{2,30}$')  # lo que se le pasa al VLM: sin comillas ni instrucciones
 # objetivo → cómo se le describe a los pilotos VLM/VLA
 OBJETIVOS = {
     'pelota_roja': 'busca la pelota roja y detente frente a ella, sin chocarla',
@@ -25,10 +26,11 @@ SISTEMA = (
     'Eres el intérprete de órdenes de un carrito robot. Conviertes la frase del usuario en JSON con estas claves:\n'
     '"razon": una frase corta con lo que entendiste.\n'
     '"tipo": MOVER (movimiento directo), MISION (una tarea que requiere mirar con la cámara), '
-    'ALTO (detenerse) o NINGUNA (la frase no es una orden para el carrito).\n'
+    'DESCRIBIR (pregunta qué ve o qué hay al frente), ALTO (detenerse) o NINGUNA (la frase no es una orden para el carrito).\n'
     '"accion": solo si tipo es MOVER: ADELANTE, ATRAS, IZQUIERDA o DERECHA.\n'
     f'"segundos": solo si tipo es MOVER: duración entre {SEG_MIN} y {SEG_MAX}; si no la dicen, {SEG_DEFECTO}.\n'
-    f'"objetivo": solo si tipo es MISION: uno de {", ".join(OBJETIVOS)}.\n'
+    f'"objetivo": solo si tipo es MISION: uno de {", ".join(OBJETIVOS)}, o "objeto" si pide acercarse a otra cosa.\n'
+    '"objeto": solo si objetivo es "objeto": el nombre del objeto en español, corto y en singular (p. ej. "zapato", "silla", "caneca").\n'
     'La casa tiene tres lugares. Si el usuario cuenta lo que va a hacer, es una MISION al lugar donde se hace:\n'
     'bano: aseo e higiene (ducharse, cepillarse, lavarse las manos, ir al inodoro, maquillarse).\n'
     'dormitorio: dormir, descansar en la cama, cambiarse de ropa, tomar una siesta.\n'
@@ -69,9 +71,16 @@ def validar(texto):
         return {'tipo': tipo, 'accion': accion, 'segundos': seg, 'objetivo': None, 'razon': razon}
     if tipo == 'MISION':
         objetivo = str(d.get('objetivo', '')).strip().lower()
+        if objetivo == 'objeto':
+            objeto = str(d.get('objeto', '')).strip().lower()
+            if not OBJETO_VALIDO.match(objeto):
+                return alto(f'objeto inválido: {objeto!r}')
+            return {'tipo': tipo, 'accion': None, 'segundos': 0.0, 'objetivo': f'objeto:{objeto}', 'razon': razon}
         if objetivo not in OBJETIVOS:
             return alto(f'objetivo desconocido: {objetivo!r}')
         return {'tipo': tipo, 'accion': None, 'segundos': 0.0, 'objetivo': objetivo, 'razon': razon}
+    if tipo == 'DESCRIBIR':
+        return {'tipo': tipo, 'accion': None, 'segundos': 0.0, 'objetivo': None, 'razon': razon}
     return {**alto(razon), 'tipo': tipo}  # ALTO o NINGUNA: el carrito se queda quieto
 
 
