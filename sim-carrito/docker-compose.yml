@@ -87,7 +87,7 @@ services:
       bash -c "source /opt/ros/humble/setup.bash &&
                colcon build --symlink-install &&
                source install/setup.bash &&
-               ros2 launch carrito_sim real.launch.py piloto:=${PILOTO:-ag} modelo:=${MODELO:-qwen3-vl:4b-instruct} url:=${CAMARA_URL:-http://10.67.6.252/capture}"
+               ros2 launch carrito_sim real.launch.py piloto:=${PILOTO:-ag} modelo:=${MODELO:-qwen3-vl:4b-instruct} url:=${CAMARA_URL:-http://10.67.6.252/capture} clahe:=${CLAHE:-false}"
 
 volumes:
   ollama:

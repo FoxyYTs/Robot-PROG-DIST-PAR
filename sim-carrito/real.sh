@@ -2,6 +2,7 @@
 # Maneja el carrito real: agente micro-ROS + cámara del ESP32 + detector + piloto.
 #   PILOTO=ag|regla|vlm|hibrido|ninguno   (por defecto ag: órdenes por /ag/orden; ninguno = a mano con /car/command)
 #   CAMARA_URL=http://<ip del ESP32>/capture
+#   CLAHE=true   posprocesado de contraste en la cámara (más claro con poca luz, pero más grano)
 # El PC tiene que estar en la misma red que el ESP32 (hotspot) y dejar pasar UDP 8888.
 set -e
 cd "$(dirname "$0")"

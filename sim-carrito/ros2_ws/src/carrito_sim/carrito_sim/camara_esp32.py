@@ -22,6 +22,16 @@ def jpeg_a_bgr(datos):
     return cv2.imdecode(np.frombuffer(datos, np.uint8), cv2.IMREAD_COLOR)
 
 
+_clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+
+
+def mejorar(bgr):
+    """CLAHE solo sobre la luminosidad (LAB): aclara sombras y da contraste sin cambiar el tono de los colores."""
+    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    lab[:, :, 0] = _clahe.apply(lab[:, :, 0])
+    return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+
+
 def separar_jpegs(buffer):
     """Saca los JPEG completos del buffer del stream. Devuelve (frames, resto sin procesar).
 
@@ -45,6 +55,8 @@ class CamaraEsp32(Node):
         self.declare_parameter('url', 'http://10.67.6.252/capture')
         self.declare_parameter('modo', 'stream')
         self.declare_parameter('hz', 5.0)
+        self.declare_parameter('clahe', False)  # posprocesado de contraste (~1–3 ms por frame)
+        self.clahe = self.get_parameter('clahe').value
         self.url = self.get_parameter('url').value
         self.bridge = CvBridge()
         self.pub = self.create_publisher(Image, 'car/image_raw', qos_profile_sensor_data)
@@ -63,6 +75,8 @@ class CamaraEsp32(Node):
         bgr = jpeg_a_bgr(datos)
         if bgr is None:
             return
+        if self.clahe:
+            bgr = mejorar(bgr)
         msg = self.bridge.cv2_to_imgmsg(bgr, 'bgr8')
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = 'camara'

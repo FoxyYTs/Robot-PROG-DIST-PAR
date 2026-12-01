@@ -83,3 +83,13 @@ def test_separar_jpegs():
         todos += f
     assert todos == [a, b]
     assert separar_jpegs(b'basura sin marcadores')[0] == []
+
+
+def test_mejorar_aclara_sin_cambiar_tamano():
+    from carrito_sim.camara_esp32 import mejorar
+    img = np.zeros((240, 320, 3), np.uint8)
+    img[:, :160] = (20, 25, 30)   # sombra
+    img[:, 160:] = (40, 45, 60)
+    out = mejorar(img)
+    assert out.shape == img.shape and out.dtype == np.uint8
+    assert out.mean() >= img.mean()  # no oscurece
