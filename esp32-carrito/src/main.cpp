@@ -318,15 +318,16 @@ bool en_mi_subred(IPAddress ip) {
   return ip != IPAddress() && ((uint32_t)ip & m) == ((uint32_t)WiFi.localIP() & m);
 }
 
-// IP del PC con el agente: por mDNS (sirve en cualquier red) o la fija de la red.
-// mDNS se descarta si responde con una IP de otra subred (el PC también anuncia las de Docker).
+// IP del PC con el agente: la fija de la red si la tiene (mDNS no se autentica: cualquiera en la red
+// podría anunciarse como el PC y tomar el control), si no, por mDNS. mDNS se descarta si responde
+// con una IP de otra subred (el PC también anuncia las de Docker).
 IPAddress buscar_agente(const Red *red) {
   MDNS.begin("carrito");
+  if (red->agente != IPAddress()) return red->agente;
   while (true) {
     IPAddress ip = MDNS.queryHost(AGENT_HOST, 1500);
     if (en_mi_subred(ip)) return ip;
-    if (red->agente != IPAddress()) return red->agente;
-    digitalWrite(LED_PIN, !digitalRead(LED_PIN));  // sin IP fija: seguir buscando el PC
+    digitalWrite(LED_PIN, !digitalRead(LED_PIN));  // seguir buscando el PC
   }
 }
 
