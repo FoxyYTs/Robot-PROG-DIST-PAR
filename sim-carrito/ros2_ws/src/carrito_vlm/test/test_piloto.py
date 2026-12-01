@@ -31,7 +31,8 @@ def test_ejecutar():
     assert ejecutar('BUSCAR_IZQ', None, 999) == IZQUIERDA
     assert ejecutar('BUSCAR_DER', None, 999) == DERECHA
     assert ejecutar('DETENERSE', (0.0, 0.01), 999) == ALTO
-    assert ejecutar('ACERCARSE', (0.5, 0.01), 999) == DERECHA
+    assert ejecutar('ACERCARSE', (0.8, 0.01), 999) == DERECHA
+    assert ejecutar('ACERCARSE', (0.5, 0.01), 999) == 6  # CURVA_DER: se acerca curvando
     assert ejecutar('ACERCARSE', (0.0, 0.01), 24) == ALTO  # obstáculo: frena y hay_evento consulta
 
 

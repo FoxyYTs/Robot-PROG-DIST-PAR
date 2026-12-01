@@ -2,7 +2,7 @@
 
 Trabaja solo con misiones `objeto:<nombre>` del AG y publica /car/objetivo como el detector de color:
   z = 2   visible (x de -1 a 1, y = área)       → el seguidor se acerca y llega por el ultrasónico
-  z = 0   no está a la vista                     → el seguidor gira un paso para buscar
+  z = 0   no está a la vista                     → el seguidor gira un paso hacia x (−1 izq · +1 der · 0 sin pista)
   z = 0.5 esperando la respuesta del VLM         → el seguidor se queda en ALTO
 """
 import json
@@ -56,6 +56,7 @@ class Localizador(Node):
         self.visto = 0.0        # cuándo se vio por última vez (tracker o VLM)
         self.llegado = False
         self.distancia_cm = 999.0
+        self.ultimo_x = None  # dónde se vio por última vez: la búsqueda gira hacia ese lado
         self.pub = self.create_publisher(Point, 'car/objetivo', 10)
         self.pub_decision = self.create_publisher(String, 'car/decision', 10)
         self.create_subscription(String, 'ag/mision', self.mision_cbk, 10)
@@ -72,7 +73,7 @@ class Localizador(Node):
             self.get_logger().info(f'Buscando objeto: {objeto}' if objeto else 'Sin objeto que buscar')
             with self.lock:
                 self.objeto, self.tracker, self.ultima_ubicacion = objeto, None, 0.0
-                self.llegado, self.visto = False, 0.0
+                self.llegado, self.visto, self.ultimo_x = False, 0.0, None
 
     def distancia_cbk(self, msg):
         self.distancia_cm = msg.range * 100 if msg.range == msg.range and msg.range < 10 else 999.0  # inf/NaN = lejos
@@ -101,12 +102,14 @@ class Localizador(Node):
                     p.x = (x + w / 2) / ancho * 2 - 1
                     p.y = w * h / (ancho * alto)
                     p.z = 2.0  # la caja del tracker no crece al acercarse: la llegada la decide el ultrasónico
-                    self.visto = time.monotonic()
+                    self.visto, self.ultimo_x = time.monotonic(), p.x
                 else:
                     self.tracker = None  # perdido: que el VLM lo busque otra vez
                     p.z = 0.5
             else:
                 p.z = 0.0 if time.monotonic() < self.girar_hasta else 0.5
+                if p.z == 0.0 and self.ultimo_x is not None:
+                    p.x = 1.0 if self.ultimo_x > 0 else -1.0  # buscar hacia donde se perdió
         self.pub.publish(p)
 
     def ciclo(self):
@@ -130,7 +133,7 @@ class Localizador(Node):
             tracker = self.nuevo_tracker(frame, caja, n0)
             with self.lock:
                 self.tracker, self.ultima_ubicacion = tracker, time.monotonic()
-                self.visto = time.monotonic()
+                self.visto, self.ultimo_x = time.monotonic(), caja[0] + caja[2] - 1  # centro de la caja en −1..1
             self.decision('ACERCARSE' if tracker else 'BUSCAR',
                           f'{objeto} en x={caja[0]:.2f}–{caja[2]:.2f}' + ('' if tracker else ' (el tracker no lo siguió)'),
                           segundos, True)

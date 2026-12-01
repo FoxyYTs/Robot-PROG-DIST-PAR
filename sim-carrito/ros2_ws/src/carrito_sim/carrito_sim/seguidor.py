@@ -10,7 +10,8 @@ from std_msgs.msg import UInt8
 
 from carrito_sim.mision import Mision
 
-ALTO, ADELANTE, ATRAS, IZQUIERDA, DERECHA = range(5)
+ALTO, ADELANTE, ATRAS, IZQUIERDA, DERECHA, CURVA_IZQ, CURVA_DER = range(7)  # 5 y 6: avanzar curvando (giros suaves)
+GIRO_FUERTE = 0.6  # |x| mayor: girar en el sitio; entre CENTRADA y esto: avanzar curvando
 CENTRADA = 0.3       # |x| menor que esto cuenta como pelota al frente; mayor que un paso de giro (W·0,2 s) para no zigzaguear
 LLEGADA_CM = 25      # un poco antes del freno de 20 cm del puente
 AREA_LLEGADA = 0.15  # la pelota a ~25 cm ocupa ~0,2 de la imagen
@@ -21,17 +22,25 @@ EVADIR = -1          # no es un código del carrito: pide la maniobra de esquiva
 MANIOBRA = [ATRAS] * 3 + [None] * 4 + [ADELANTE] * 8  # None = girar hacia el lado de turno
 
 
-def decidir(pelota, distancia_cm):
-    """pelota = (x, area), (x, area, True) si viene del localizador, ESPERAR o None; distancia del ultrasónico (999 = sin eco)."""
+def decidir(pelota, distancia_cm, lado=IZQUIERDA):
+    """pelota = (x, area), (x, area, True) si viene del localizador, ESPERAR o None; distancia del ultrasónico (999 = sin eco).
+
+    lado: hacia dónde buscar si no se ve (el último lado en que se vio; sin dato, izquierda = barrido de 360°).
+    """
     if pelota == ESPERAR:
         return ALTO
     if pelota is None:
-        return IZQUIERDA  # buscar girando
+        return lado  # buscar girando hacia donde se perdió
     x, area = pelota[:2]
-    if x > CENTRADA:
+    if x > GIRO_FUERTE:
         return DERECHA
-    if x < -CENTRADA:
+    if x < -GIRO_FUERTE:
         return IZQUIERDA
+    if abs(x) > CENTRADA:
+        cerca = distancia_cm <= LLEGADA_CM or area >= AREA_LLEGADA  # pegado: corregir en el sitio, sin avanzar
+        if x > 0:
+            return DERECHA if cerca else CURVA_DER
+        return IZQUIERDA if cerca else CURVA_IZQ
     if len(pelota) > 2:  # objeto libre (VLM + tracker): la caja no crece al acercarse, llega por el ultrasónico
         return ALTO if distancia_cm <= LLEGADA_CM else ADELANTE
     if area >= AREA_LLEGADA:
@@ -49,6 +58,7 @@ class Seguidor(Node):
         self.maniobra = []
         self.mision = Mision(self, 'regla')
         self.giro = DERECHA  # se alterna en cada evasión para probar los dos lados
+        self.lado = IZQUIERDA  # último lado en que se vio el objetivo
         self.pub = self.create_publisher(UInt8, 'car/command', 10)
         self.create_subscription(Point, 'car/objetivo', self.pelota_cbk, 10)
         self.create_subscription(Range, 'car/distancia', self.distancia_cbk, qos_profile_sensor_data)
@@ -56,6 +66,10 @@ class Seguidor(Node):
 
     def pelota_cbk(self, msg):
         self.pelota = (msg.x, msg.y, True) if msg.z > 1.5 else (msg.x, msg.y) if msg.z > 0.9 else (ESPERAR if msg.z > 0.4 else None)
+        # Visible: recordar de qué lado está. No visible (z=0): el localizador manda en x la pista de lado (±1)
+        if msg.z > 0.9 or (msg.z < 0.4 and msg.x != 0):
+            if abs(msg.x) > 0.1:
+                self.lado = DERECHA if msg.x > 0 else IZQUIERDA
 
     def distancia_cbk(self, msg):
         self.distancia = msg.range * 100 if math.isfinite(msg.range) else 999
@@ -65,7 +79,7 @@ class Seguidor(Node):
             self.maniobra = []
             return
         if not self.maniobra:
-            cmd = decidir(self.pelota, self.distancia)
+            cmd = decidir(self.pelota, self.distancia, self.lado)
             if cmd != EVADIR:
                 self.pub.publish(UInt8(data=cmd))
                 return

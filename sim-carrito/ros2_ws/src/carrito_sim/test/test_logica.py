@@ -6,7 +6,7 @@ import cv2
 from carrito_sim.camara_esp32 import jpeg_a_bgr
 from carrito_sim.detector import buscar_objetivo
 from carrito_sim.puente import SIN_ECO, distancia_cm, orden_efectiva
-from carrito_sim.seguidor import ADELANTE, ALTO, DERECHA, EVADIR, IZQUIERDA, decidir
+from carrito_sim.seguidor import ADELANTE, ALTO, CURVA_DER, CURVA_IZQ, DERECHA, EVADIR, IZQUIERDA, decidir
 
 
 def test_distancia_cm():
@@ -35,8 +35,11 @@ def test_buscar_pelota():
 
 def test_decidir():
     assert decidir(None, 999) == IZQUIERDA
-    assert decidir((0.5, 0.01), 999) == DERECHA
-    assert decidir((-0.5, 0.01), 999) == IZQUIERDA
+    assert decidir(None, 999, DERECHA) == DERECHA          # busca hacia donde se perdió
+    assert decidir((0.8, 0.01), 999) == DERECHA            # muy corrido: gira en el sitio
+    assert decidir((0.45, 0.01), 999) == CURVA_DER         # algo corrido: avanza curvando
+    assert decidir((-0.45, 0.01), 999) == CURVA_IZQ
+    assert decidir((0.45, 0.01), 24) == DERECHA            # pegado: corrige sin avanzar
     assert decidir((0.0, 0.01), 999) == ADELANTE
     assert decidir((0.0, 0.01), 24) == EVADIR  # algo cerca pero la pelota lejos: un mueble
     assert decidir((0.0, 0.08), 24) == ALTO    # lo cerca es la pelota
@@ -126,5 +129,12 @@ def test_esperar_al_vlm():
 def test_objeto_libre_llega_por_ultrasonico():
     assert decidir((0.0, 0.02, True), 24) == ALTO       # cerca y centrado: llegó, aunque la caja sea chica
     assert decidir((0.0, 0.02, True), 80) == ADELANTE
-    assert decidir((0.6, 0.02, True), 80) == DERECHA   # primero se centra
+    assert decidir((0.8, 0.02, True), 80) == DERECHA   # muy corrido: primero se centra en el sitio
+    assert decidir((0.45, 0.02, True), 80) == CURVA_DER  # algo corrido: se acerca curvando
     assert decidir((0.0, 0.02), 24) == EVADIR           # el de color sí esquiva si el objetivo se ve chico
+
+
+def test_puente_curvas():
+    assert orden_efectiva(5, False) == 5 and orden_efectiva(6, False) == 6
+    assert orden_efectiva(5, True) == 0 and orden_efectiva(6, True) == 0  # las curvas avanzan: freno
+    assert orden_efectiva(7, False) == 0

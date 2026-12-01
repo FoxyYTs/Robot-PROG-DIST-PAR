@@ -63,3 +63,9 @@ def test_objeto_libre_y_describir():
                  '{"tipo": "MISION", "objetivo": "objeto", "objeto": "una cosa con un nombre larguisimo de verdad"}']:
         assert validar(malo)['tipo'] == 'ALTO', malo
     assert validar('{"tipo": "DESCRIBIR", "razon": "pregunta qué ve"}')['tipo'] == 'DESCRIBIR'
+
+
+def test_curvas_en_el_arbitro():
+    from carrito_ag.ag import CODIGOS
+    assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', (6, 0.9)) == 6
+    assert (CODIGOS[5], CODIGOS[6], binario(5), binario(6)) == ('CURVA_IZQ', 'CURVA_DER', '101', '110')

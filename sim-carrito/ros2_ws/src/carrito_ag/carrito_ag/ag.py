@@ -33,6 +33,7 @@ VISION_URL = os.environ.get('VISION_URL', 'http://127.0.0.1:8002/graphql')
 from carrito_ag.registro import Registro
 
 ESTRATEGIAS = ['regla', 'vlm', 'vla']  # regla = seguidor.py, vlm = hibrido.py, vla = piloto.py
+CODIGOS = ACCIONES + ['CURVA_IZQ', 'CURVA_DER']  # nombre de cada código de /car/command (5 = 101, 6 = 110)
 SILENCIO_S = 0.5  # propuesta más vieja que esto no cuenta: igual que el watchdog del firmware
 
 
@@ -44,7 +45,7 @@ def orden_arbitrada(modo, ahora, hasta, accion, propuesta):
     """Código a publicar. propuesta = (código, instante) del piloto activo, o None."""
     if modo == 'MOVER':
         return ACCIONES.index(accion) if ahora < hasta else 0
-    if modo == 'MISION' and propuesta and ahora - propuesta[1] < SILENCIO_S and 0 <= propuesta[0] <= 4:
+    if modo == 'MISION' and propuesta and ahora - propuesta[1] < SILENCIO_S and 0 <= propuesta[0] < len(CODIGOS):
         return propuesta[0]
     return 0
 
@@ -176,7 +177,7 @@ class Agente(Node):
         return d
 
     def estado(self):
-        return {'modo': self.modo, 'orden': ACCIONES[self.codigo], 'codigo': self.codigo,
+        return {'modo': self.modo, 'orden': CODIGOS[self.codigo], 'codigo': self.codigo,
                 'binario': binario(self.codigo), 'distancia_cm': self.distancia_cm, 'mision': self.mision,
                 'estrategia': self.get_parameter('estrategia').value,
                 'intencion': self.ultima_intencion}
@@ -229,7 +230,7 @@ class Agente(Node):
             propuesta = self.propuestas.get(self.mision['estrategia']) if self.mision else None
             codigo = orden_arbitrada(self.modo, time.monotonic(), self.hasta, self.accion, propuesta)
             if codigo != self.codigo:
-                self.get_logger().info(f'{ACCIONES[codigo]} ({codigo} = {binario(codigo)})')
+                self.get_logger().info(f'{CODIGOS[codigo]} ({codigo} = {binario(codigo)})')
                 self.codigo = codigo
                 self.pub_estado.publish(String(data=json.dumps(self.estado(), ensure_ascii=False)))
             self.pub_cmd.publish(UInt8(data=codigo))  # dentro del lock: el timer y la API pueden llamar a la vez

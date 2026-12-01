@@ -32,20 +32,26 @@ const uint8_t IN_PINS[4] = {13, 14, 15, 2};  // IN1, IN2, IN3, IN4
 // Velocidad (PWM en los IN; ENA/ENB siguen fijos a 5 V). En % del duty.
 #define VEL_MAX 100      // adelante con camino libre
 #define VEL_MIN 55       // menos que esto los TT a 8 V no arrancan (medir y ajustar)
-#define VEL_GIRO 70      // giros y atrás
+#define VEL_GIRO 62      // giros en el sitio y atrás (70 era brusco; con el peso nuevo comprobar que arranca)
 #define DIST_LENTO_CM 60 // desde aquí baja de VEL_MAX a VEL_MIN al acercarse a DIST_MIN_CM
 #define PWM_HZ 1000
+#define CURVA_INTERIOR 45  // % de la rueda interior en las curvas (5 y 6)
+#define RAMPA_MS 150       // de 0 al duty pedido en este tiempo: arranque suave. Frenar es inmediato
 #define PWM_CANAL0 2     // canales 2..5 (timers 1 y 2): el canal 0 / timer 0 es el XCLK de la cámara
 
-// Fila = código (0 ALTO, 1 ADELANTE, 2 ATRÁS, 3 IZQUIERDA, 4 DERECHA); columnas IN1..IN4
-const uint8_t TABLA[5][4] = {
+// Fila = código (0 ALTO, 1 ADELANTE, 2 ATRÁS, 3 IZQUIERDA, 4 DERECHA, 5 CURVA_IZQ, 6 CURVA_DER); columnas IN1..IN4
+// IN1/IN2 = motor izquierdo, IN3/IN4 = derecho. Las curvas avanzan con la rueda interior más lenta.
+const uint8_t TABLA[7][4] = {
   {0, 0, 0, 0},
   {1, 0, 1, 0},
   {0, 1, 0, 1},
   {0, 1, 1, 0},
   {1, 0, 0, 1},
+  {1, 0, 1, 0},
+  {1, 0, 1, 0},
 };
-const char *NOMBRES[5] = {"ALTO", "ADELANTE", "ATRAS", "IZQUIERDA", "DERECHA"};
+const char *NOMBRES[7] = {"ALTO", "ADELANTE", "ATRAS", "IZQUIERDA", "DERECHA", "CURVA_IZQ", "CURVA_DER"};
+bool avanza(uint8_t cmd) { return cmd == 1 || cmd == 5 || cmd == 6; }
 
 // Cámara OV3660 (pinout AI-Thinker; Y6 = 36, no 38)
 camera_config_t cam = {
@@ -237,17 +243,28 @@ float distancia_cm() {
 
 // % de duty para la orden: adelante frena en rampa entre DIST_LENTO_CM y DIST_MIN_CM
 int velocidad(uint8_t cmd) {
-  if (cmd != 1) return VEL_GIRO;
+  if (!avanza(cmd)) return VEL_GIRO;
   if (dist_cm >= DIST_LENTO_CM) return VEL_MAX;
   return VEL_MIN + (VEL_MAX - VEL_MIN) * (dist_cm - DIST_MIN_CM) / (DIST_LENTO_CM - DIST_MIN_CM);
 }
 
+uint32_t duty_objetivo[4] = {0, 0, 0, 0};  // lo que pide la orden
+uint32_t duty_actual[4] = {0, 0, 0, 0};    // lo que tiene el PWM: sube en rampa, baja de golpe
+
 void aplicar(uint8_t cmd) {
-  if (cmd > 4) cmd = 0;  // código desconocido → ALTO
-  if (cmd == 1 && obstaculo) cmd = 0;  // freno local: ATRÁS y giros sí se permiten para salir
+  if (cmd > 6) cmd = 0;  // código desconocido → ALTO
+  if (avanza(cmd) && obstaculo) cmd = 0;  // freno local: ATRÁS y giros en el sitio sí se permiten para salir
   // IN en PWM y su pareja en 0: en la parte baja del ciclo el L298N frena el motor (IN1=IN2=0 con EN alto)
   uint32_t duty = 255 * velocidad(cmd) / 100;
-  for (int i = 0; i < 4; i++) ledcWrite(PWM_CANAL0 + i, TABLA[cmd][i] ? duty : 0);
+  for (int i = 0; i < 4; i++) {
+    uint32_t d = TABLA[cmd][i] ? duty : 0;
+    if ((cmd == 5 && i == 0) || (cmd == 6 && i == 2)) d = d * CURVA_INTERIOR / 100;  // rueda interior
+    duty_objetivo[i] = d;
+    if (d < duty_actual[i]) {  // frenar o bajar es inmediato (y un cambio de sentido pasa por 0)
+      duty_actual[i] = d;
+      ledcWrite(PWM_CANAL0 + i, d);
+    }
+  }
   if (cmd != actual) Serial.printf("%s (%d)\n", NOMBRES[cmd], cmd);
   actual = cmd;
 }
@@ -409,7 +426,22 @@ void setup() {
   Serial.println("Setup completo");
 }
 
+// Arranque suave: cada ~10 ms acerca el duty de cada IN a su objetivo, de 0 a 255 en RAMPA_MS
+unsigned long ultima_rampa = 0;
+void rampa() {
+  if (millis() - ultima_rampa < 10) return;
+  ultima_rampa = millis();
+  const uint32_t paso = 255 * 10 / RAMPA_MS + 1;
+  for (int i = 0; i < 4; i++) {
+    if (duty_actual[i] < duty_objetivo[i]) {
+      duty_actual[i] = min(duty_objetivo[i], duty_actual[i] + paso);
+      ledcWrite(PWM_CANAL0 + i, duty_actual[i]);
+    }
+  }
+}
+
 void loop() {
+  rampa();
   ArduinoOTA.handle();
   atender_agente();
   // Watchdog: el lado Linux debe republicar la orden (p. ej. 5 Hz) para seguir moviéndose
@@ -419,7 +451,7 @@ void loop() {
     float d = dist_cm = distancia_cm();
     if ((d < DIST_MIN_CM) != obstaculo) Serial.printf(d < DIST_MIN_CM ? "Obstaculo a %.0f cm\n" : "Camino libre\n", d);
     obstaculo = d < DIST_MIN_CM;
-    if (actual == 1) aplicar(1);  // recalcula la rampa (o frena si ya hay obstáculo)
+    if (avanza(actual)) aplicar(actual);  // recalcula la velocidad por distancia (o frena si ya hay obstáculo)
     rango.range = d >= 999 ? INFINITY : d / 100;  // REP 117: +inf = nada en rango
     if (agente == CONECTADO) rcl_publish(&pub_dist, &rango, NULL);
   }

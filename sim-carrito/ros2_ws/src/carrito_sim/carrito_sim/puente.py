@@ -16,8 +16,10 @@ SIN_ECO = 999
 # shortcut: velocidades inventadas, calibrar con el carrito real
 V, W = 0.25, 1.0
 # Código → (lineal m/s, angular rad/s), mismo orden que TABLA del firmware
-VELOCIDADES = [(0.0, 0.0), (V, 0.0), (-V, 0.0), (0.0, W), (0.0, -W)]
-NOMBRES = ['ALTO', 'ADELANTE', 'ATRAS', 'IZQUIERDA', 'DERECHA']
+# 5 y 6: curvas (las dos ruedas adelante, la interior al ~45 %): avanza un poco menos y gira la mitad
+VELOCIDADES = [(0.0, 0.0), (V, 0.0), (-V, 0.0), (0.0, W), (0.0, -W), (0.7 * V, W / 2), (0.7 * V, -W / 2)]
+NOMBRES = ['ALTO', 'ADELANTE', 'ATRAS', 'IZQUIERDA', 'DERECHA', 'CURVA_IZQ', 'CURVA_DER']
+AVANCE = (1, 5, 6)  # órdenes que van hacia adelante: el freno por obstáculo las corta
 
 
 def distancia_cm(rangos):
@@ -30,9 +32,9 @@ def distancia_cm(rangos):
 
 
 def orden_efectiva(cmd, obstaculo):
-    if cmd > 4:
+    if cmd > 6:
         return 0  # código desconocido → ALTO
-    if cmd == 1 and obstaculo:
+    if cmd in AVANCE and obstaculo:
         return 0  # freno local: ATRÁS y giros sí se permiten para salir
     return cmd
 
@@ -78,7 +80,7 @@ class Puente(Node):
     def loop(self):
         if self.actual and (self.get_clock().now() - self.ultima_orden).nanoseconds > TIMEOUT_NS:
             self.aplicar(0)
-        if self.obstaculo and self.actual == 1:
+        if self.obstaculo and self.actual in AVANCE:
             self.aplicar(0)
         v, w = VELOCIDADES[self.actual]
         t = Twist()
