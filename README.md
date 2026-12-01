@@ -54,6 +54,8 @@ Variables útiles: `PILOTO=ag|regla|vlm|hibrido|ninguno` (por defecto `ag`), `CA
 - "acércate a la caneca" → cualquier objeto: el VLM lo ubica y un tracker lo sigue; llega por el ultrasónico.
 - "¿qué ves?" → descripción de la cámara con el VLM.
 
+Códigos de `/car/command` (3 bits): 0 ALTO `000` · 1 ADELANTE `001` · 2 ATRÁS `010` · 3 IZQUIERDA `011` · 4 DERECHA `100` · 5 CURVA_IZQ `101` · 6 CURVA_DER `110`. Las curvas avanzan con la rueda interior al 45 %; el firmware arranca en rampa (150 ms) y frena al instante.
+
 Seguridad: ningún modelo mueve el carrito directo. El LLM devuelve una intención de una lista cerrada que se valida en Python; el AG es el único que publica `/car/command`; sin órdenes por 500 ms el firmware frena solo.
 
 ## Firmware
