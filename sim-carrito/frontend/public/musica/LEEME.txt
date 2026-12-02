@@ -1,0 +1,3 @@
+Modo Wall-E: la canción va aquí como wall-e.mp3 (no se versiona: tiene derechos de autor).
+El front la reproduce con el botón 🌹 o cuando el localizador avisa LLEGUE.
+Para el DFPlayer Mini: el mismo archivo copiado como /mp3/0001.mp3 en una microSD FAT32.

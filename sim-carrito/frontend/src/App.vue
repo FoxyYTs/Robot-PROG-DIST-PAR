@@ -5,6 +5,9 @@
       <span class="chip" :class="conectado ? 'ok' : 'mal'">{{ conectado ? 'AG conectado' : 'AG sin conexión' }}</span>
       <span class="chip">modo {{ estado?.modo ?? '—' }}</span>
       <span class="chip" v-if="estado?.mision">misión {{ estado.mision.objetivo }} · {{ estado.mision.estrategia }}</span>
+      <button class="walle" :class="{ sonando }" :title="sonando ? 'Parar' : 'Put On Your Sunday Clothes'" @click="alternarMusica">
+        🌹 {{ sonando ? 'Parar' : 'Wall-E' }}
+      </button>
     </div>
   </header>
 
@@ -180,6 +183,17 @@ async function bucleFoto() {
   }
 }
 
+// Modo Wall-E: canción de la película al llegar al objeto (el MP3 va en public/musica, fuera de git)
+const musica = new Audio('/musica/wall-e.mp3')
+const sonando = ref(false)
+musica.onplay = () => { sonando.value = true }
+musica.onpause = musica.onended = () => { sonando.value = false }
+function tocarMusica() {
+  musica.currentTime = 0
+  musica.play().catch(() => { error.value = 'Falta frontend/public/musica/wall-e.mp3 (o el navegador bloqueó el audio)' })
+}
+const alternarMusica = () => (sonando.value ? musica.pause() : tocarMusica())
+
 const hora = (ts) => new Date(ts).toLocaleTimeString()
 function resumen(e) {
   const d = e.datos ?? {}
@@ -201,7 +215,10 @@ onMounted(() => {
   cancelar.push(ws.on('closed', () => { conectado.value = false }))
   cancelar.push(suscribir(`subscription { estado { ${ESTADO} } }`, (d) => { estado.value = d.estado }))
   cancelar.push(suscribir('subscription { decisiones { n fuente accion razon latencia valida } }',
-    (d) => { decisiones.value = [d.decisiones, ...decisiones.value].slice(0, 15) }))
+    (d) => {
+      decisiones.value = [d.decisiones, ...decisiones.value].slice(0, 15)
+      if (d.decisiones.accion === 'LLEGUE' && !sonando.value) tocarMusica()
+    }))
   cargarHistorial()
   reloj = setInterval(cargarHistorial, 5000)
   bucleFoto()
@@ -212,6 +229,7 @@ onUnmounted(() => {
   clearInterval(reloj)
   cancelar.forEach((f) => f())
   window.removeEventListener('keydown', tecla)
+  musica.pause()
 })
 </script>
 
@@ -256,6 +274,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .manual { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-areas: ". a ." "i t d"; gap: 6px; max-width: 220px; margin: 0 auto 14px; }
 .manual button { font-size: 1.2rem; padding: 10px; }
 .calibrar { margin-top: 8px; width: 100%; }
+.walle { padding: 2px 10px; border-radius: 99px; font-size: .85rem; }
+.walle.sonando { border-color: #f7a8c4; color: #f7a8c4; }
 .describir { margin-top: 10px; width: 100%; }
 .calibracion { color: var(--suave); font-size: .85rem; margin: 6px 0 0; }
 .error { color: var(--alto); margin: 10px 0 0; }
