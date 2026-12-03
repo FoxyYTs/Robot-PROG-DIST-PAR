@@ -182,9 +182,9 @@ bool iniciar_camara() {
   if (esp_camera_init(&cam) != ESP_OK) return false;
   sensor_t *s = esp_camera_sensor_get();
   s->set_reg(s, 0x3008, 0xFF, 0x00);  // el driver deja el OV3660 en power-down: sin esto fb_get siempre es NULL
-  // La cámara va montada de cabeza en el carrito: voltear + espejar = girar 180° en el propio sensor
+  // Cámara montada de cabeza: solo vflip. El OV3660 ya sale espejado de fábrica, así que hmirror=1 lo dejaba al revés (probado 3-dic: objeto a la derecha salía a la izquierda)
   s->set_vflip(s, 1);
-  s->set_hmirror(s, 1);
+  s->set_hmirror(s, 0);
   // Poca luz (junto al piso) salía casi negro: la exposición no pasa de un frame, así que se gana con ganancia.
   // En el OV3660 set_gainceiling escribe el valor crudo (16 = 1x): el "128X" del enum (6) era <1x y oscurecía.
   // 1023 (~64x) deja que la ganancia automática suba con poca luz; brightness +1 aclara sin lavar la imagen.
