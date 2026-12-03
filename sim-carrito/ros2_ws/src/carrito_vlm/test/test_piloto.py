@@ -64,3 +64,6 @@ def test_caja_valida_y_objeto():
     assert caja_a_pixeles((0.25, 0.5, 0.75, 1.0), 320, 240) == (80, 120, 160, 120)
     assert objeto_de({'objetivo': 'objeto:silla'}) == 'silla'
     assert objeto_de({'objetivo': 'bano'}) is None and objeto_de(None) is None
+    from carrito_vlm.localizador import consulta
+    assert consulta("multimeter", "small yellow box") == "multimeter (it looks like a small yellow box)"
+    assert consulta("shoe", None) == "shoe"

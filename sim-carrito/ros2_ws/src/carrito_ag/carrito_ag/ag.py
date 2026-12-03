@@ -24,7 +24,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, Range
 from std_msgs.msg import String, UInt8
 
-from carrito_ag.llm import ACCIONES, OBJETIVOS, OBJETO_VALIDO, alto
+from carrito_ag.llm import ACCIONES, OBJETIVOS, APARIENCIA_VALIDA, OBJETO_VALIDO, alto
 from carrito_ag.web import graphql, servir
 
 # Los otros subgrafos (detrás del mismo gateway): el AG les pide la interpretación y la descripción por HTTP
@@ -100,7 +100,7 @@ class Agente(Node):
         if i['tipo'] == 'MOVER':
             self.mover(i['accion'], i['segundos'])
         elif i['tipo'] == 'MISION':
-            self.iniciar_mision(i['objetivo'])
+            self.iniciar_mision(i['objetivo'], apariencia=i.get('apariencia'))
         elif i['tipo'] == 'DESCRIBIR':
             d = self.describir(frase)
             i = {**i, 'razon': d['texto'] + (f" (veo: {', '.join(d['objetos'])})" if d['objetos'] else '')}
@@ -118,7 +118,7 @@ class Agente(Node):
         self.arbitrar()  # sin esperar el siguiente tick de 200 ms
         threading.Timer(segundos, self.arbitrar).start()  # ALTO justo al terminar, no en el tick siguiente
 
-    def iniciar_mision(self, objetivo, estrategia=None):
+    def iniciar_mision(self, objetivo, estrategia=None, apariencia=None):
         estrategia = estrategia or self.get_parameter('estrategia').value
         objeto = objetivo.split(':', 1)[1] if objetivo.startswith('objeto:') else None
         if objeto is not None:
@@ -132,6 +132,8 @@ class Agente(Node):
             self.modo = 'MISION'
             self.mision = {'objetivo': objetivo, 'estrategia': estrategia,
                            'mision': texto if objeto is not None else OBJETIVOS[objetivo]}
+            if objeto is not None and apariencia and APARIENCIA_VALIDA.match(apariencia):
+                self.mision['apariencia'] = apariencia  # el localizador la suma a la búsqueda del VLM
         self.get_logger().info(f'Misión {objetivo} con {estrategia}')
         self.registro.guardar('mision', self.mision)
         self.anunciar_mision()

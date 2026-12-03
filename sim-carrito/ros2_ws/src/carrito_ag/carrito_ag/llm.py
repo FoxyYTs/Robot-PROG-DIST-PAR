@@ -12,6 +12,7 @@ MODELO = os.environ.get('GROQ_MODEL', 'qwen/qwen3.8-27b')
 ACCIONES = ['ALTO', 'ADELANTE', 'ATRAS', 'IZQUIERDA', 'DERECHA']  # índice = código de /car/command
 TIPOS = ['MOVER', 'MISION', 'DESCRIBIR', 'ALTO', 'NINGUNA']
 OBJETO_VALIDO = re.compile(r'^[a-záéíóúñü ]{2,30}$')  # lo que se le pasa al VLM: sin comillas ni instrucciones
+APARIENCIA_VALIDA = re.compile(r'^[a-z ]{3,60}$')
 # objetivo → cómo se le describe a los pilotos VLM/VLA
 OBJETIVOS = {
     'pelota_roja': 'busca la pelota roja y detente frente a ella, sin chocarla',
@@ -33,6 +34,9 @@ SISTEMA = (
     '"objeto": solo si objetivo es "objeto": el objeto en inglés simple y en singular, como lo nombraría cualquiera '
     '(p. ej. caneca o basurero → "trash can", zapato → "shoe", silla → "chair"). El modelo de visión no entiende regionalismos. '
     'Conserva el color o el detalle que diga el usuario (caneca verde → "green trash can").\n'
+    '"apariencia": solo si objetivo es "objeto": cómo se ve de lejos desde el piso, en inglés, sin el nombre, máximo 5 palabras: '
+    'tamaño, forma y el color SOLO si el usuario lo dijo (un color inventado hace que no lo encuentre) (control remoto → "small rectangle", taza roja → "small red mug"). El modelo de visión no '
+    'reconoce por el nombre los objetos pequeños o lejanos, pero sí por su aspecto.\n'
     'La casa tiene tres lugares. Si el usuario cuenta lo que va a hacer, es una MISION al lugar donde se hace:\n'
     'bano: aseo e higiene (ducharse, cepillarse, lavarse las manos, ir al inodoro, maquillarse).\n'
     'dormitorio: dormir, descansar en la cama, cambiarse de ropa, tomar una siesta.\n'
@@ -77,7 +81,9 @@ def validar(texto):
             objeto = str(d.get('objeto', '')).strip().lower()
             if not OBJETO_VALIDO.match(objeto):
                 return alto(f'objeto inválido: {objeto!r}')
-            return {'tipo': tipo, 'accion': None, 'segundos': 0.0, 'objetivo': f'objeto:{objeto}', 'razon': razon}
+            apariencia = str(d.get('apariencia') or '').strip().lower()
+            return {'tipo': tipo, 'accion': None, 'segundos': 0.0, 'objetivo': f'objeto:{objeto}', 'razon': razon,
+                    'apariencia': apariencia if APARIENCIA_VALIDA.match(apariencia) else None}  # opcional: inválida = sin pista
         if objetivo not in OBJETIVOS:
             return alto(f'objetivo desconocido: {objetivo!r}')
         return {'tipo': tipo, 'accion': None, 'segundos': 0.0, 'objetivo': objetivo, 'razon': razon}
@@ -93,7 +99,7 @@ def interpretar(frase, api_key, timeout=10):
     cuerpo = json.dumps({
         'model': MODELO,
         'temperature': 0,
-        'max_tokens': 150,
+        'max_tokens': 200,
         'messages': [{'role': 'system', 'content': SISTEMA}, {'role': 'user', 'content': frase}],
     }).encode()
     peticion = urllib.request.Request(GROQ_URL, cuerpo, {
