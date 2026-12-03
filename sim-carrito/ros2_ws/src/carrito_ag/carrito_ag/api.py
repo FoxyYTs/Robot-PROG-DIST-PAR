@@ -27,6 +27,7 @@ class Intencion:
     segundos: float
     objetivo: Optional[str]
     razon: str
+    apariencia: Optional[str] = None  # solo misiones de objeto: pista visual para el VLM
 
 
 @strawberry.type

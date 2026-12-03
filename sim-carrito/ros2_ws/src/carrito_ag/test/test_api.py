@@ -129,3 +129,12 @@ def test_subgrafos_lenguaje_y_vision():
     # Los tres son subgrafos federados: exponen _service { sdl } para el gateway
     for esquema in (s, lenguaje.crear_schema(''), crear_schema(AgFalso())):
         assert 'type Query' in correr(esquema, '{ _service { sdl } }').data['_service']['sdl']
+
+
+def test_intencion_con_apariencia():
+    # validar() devuelve 'apariencia' en misiones de objeto: los tipos GraphQL tienen que aceptarla
+    from carrito_ag.api import Intencion
+    from carrito_ag.lenguaje import Interpretacion
+    from carrito_ag.llm import validar
+    i = validar('{"tipo": "MISION", "objetivo": "objeto", "objeto": "multimeter", "apariencia": "small yellow box"}')
+    assert Intencion(frase='x', **i).apariencia == Interpretacion(**i).apariencia == 'small yellow box'

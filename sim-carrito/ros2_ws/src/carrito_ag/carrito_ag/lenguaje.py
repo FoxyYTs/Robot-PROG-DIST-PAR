@@ -16,6 +16,7 @@ class Interpretacion:
     segundos: float
     objetivo: Optional[str]
     razon: str
+    apariencia: Optional[str] = None  # solo misiones de objeto: pista visual para el VLM
 
 
 def crear_schema(api_key):
