@@ -25,7 +25,8 @@ SISTEMA = (
     'DERECHA: gira unos 25 grados a la derecha sin avanzar.\n'
     'ALTO: no se mueve. Úsala solo cuando la misión esté cumplida.\n'
     'Reglas: si el objetivo no se ve, gira para buscarlo. Si se ve hacia un lado de la imagen, gira hacia ese lado. '
-    'Si está al centro y todavía lejos, avanza. Si un mueble o pared bloquea el camino, retrocede o gira para rodearlo. '
+    'Si está al centro y todavía lejos, avanza. Si está al frente y el sensor marca menos de 40 cm, ya llegaste: '
+    'ALTO, sin retroceder. Si un mueble o pared bloquea el camino, retrocede o gira para rodearlo. '
     'En "razon" describe en una frase corta qué ves y por qué eliges la acción.'
 )
 

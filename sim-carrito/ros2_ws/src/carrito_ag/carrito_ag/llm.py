@@ -27,7 +27,7 @@ SISTEMA = (
     'Eres el intérprete de órdenes de un carrito robot. Conviertes la frase del usuario en JSON con estas claves:\n'
     '"razon": una frase corta con lo que entendiste.\n'
     '"tipo": MOVER (movimiento directo), MISION (una tarea que requiere mirar con la cámara), '
-    'DESCRIBIR (pregunta qué ve o qué hay al frente), ALTO (detenerse) o NINGUNA (la frase no es una orden para el carrito).\n'
+    'DESCRIBIR (pregunta qué ve o qué hay al frente), ALTO (detenerse, también "para", "quieto", "espera", "ya" o "cancela") o NINGUNA (la frase no es una orden para el carrito).\n'
     '"accion": solo si tipo es MOVER: ADELANTE, ATRAS, IZQUIERDA o DERECHA.\n'
     f'"segundos": solo si tipo es MOVER: duración entre {SEG_MIN} y {SEG_MAX}; si no la dicen, {SEG_DEFECTO}.\n'
     f'"objetivo": solo si tipo es MISION: uno de {", ".join(OBJETIVOS)}, o "objeto" si pide acercarse a otra cosa.\n'
