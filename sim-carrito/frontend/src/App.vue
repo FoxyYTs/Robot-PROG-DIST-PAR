@@ -11,6 +11,14 @@
     </div>
   </header>
 
+  <section class="servicios" aria-label="Microservicios">
+    <article v-for="s in SERVICIOS" :key="s.id" :class="{ activo: ahora - servicios[s.id].t < 3000 }">
+      <header><b>{{ s.nombre }}</b> <small>{{ s.tec }}</small></header>
+      <p>{{ servicios[s.id].dato || '—' }}</p>
+      <em v-if="servicios[s.id].ms != null">{{ formatoMs(servicios[s.id].ms) }}</em>
+    </article>
+  </section>
+
   <main>
     <section class="camara">
       <div class="marco">
@@ -31,7 +39,7 @@
 
     <section class="control">
       <form @submit.prevent="ordenar">
-        <label for="orden">Orden en lenguaje natural</label>
+        <label for="orden">Orden en lenguaje natural <small>(las misiones usan la estrategia de abajo)</small></label>
         <div class="fila">
           <input id="orden" v-model="texto" maxlength="300" placeholder="busca la pelota roja · gira a la derecha 2 segundos" />
           <button :disabled="pensando || !texto.trim()">{{ pensando ? 'Pensando…' : 'Enviar' }}</button>
@@ -41,7 +49,9 @@
         <b>{{ intencion.tipo }}</b>
         <span v-if="intencion.accion && intencion.tipo === 'MOVER'">{{ intencion.accion }} {{ intencion.segundos }} s</span>
         <span v-if="intencion.objetivo">{{ intencion.objetivo }}</span>
+        <span v-if="intencion.latencia != null">LLM {{ intencion.latencia.toFixed(1) }} s</span>
         <p>{{ intencion.razon }}</p>
+        <p v-if="intencion.apariencia">El VLM lo buscará como: <i>{{ intencion.apariencia }}</i></p>
       </div>
 
       <button class="describir" :disabled="describiendo" @click="describir">{{ describiendo ? 'Mirando…' : '¿Qué ves?' }}</button>
@@ -61,7 +71,7 @@
       </div>
 
       <div class="mision">
-        <label for="estrategia">Misión sin LLM</label>
+        <label for="estrategia">Estrategia (VLA = el modelo maneja) · misión sin LLM</label>
         <div class="fila">
           <select id="estrategia" v-model="estrategia">
             <option value="regla">regla (OpenCV)</option>
@@ -109,8 +119,8 @@
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
-import { gql, suscribir, ws } from './gql'
+import { onMounted, onUnmounted, reactive, ref } from 'vue'
+import { alResponder, gql, suscribir, ws } from './gql'
 
 const ESTADO = 'modo orden codigo binario distanciaCm estrategia mision { objetivo estrategia }'
 
@@ -130,6 +140,26 @@ const decisiones = ref([])
 const historial = ref([])
 const error = ref('')
 
+// Panel de microservicios: cada uno se ilumina 3 s cuando actúa, con su último dato y latencia
+const SERVICIOS = [
+  { id: 'gateway', nombre: 'API Gateway', tec: 'nginx + Apollo' },
+  { id: 'llm', nombre: 'LLM', tec: 'Groq qwen3' },
+  { id: 'vlm', nombre: 'VLM', tec: 'qwen3-vl · Ollama' },
+  { id: 'vla', nombre: 'VLA', tec: 'qwen3-vl → acción' },
+  { id: 'ag', nombre: 'AG · ROS 2', tec: 'Humble · /car/command' },
+  { id: 'mongo', nombre: 'MongoDB', tec: 'historial' },
+  { id: 'esp32', nombre: 'Robot ESP32', tec: 'micro-ROS' },
+]
+const servicios = reactive(Object.fromEntries(SERVICIOS.map((s) => [s.id, { dato: '', ms: null, t: 0 }])))
+const ahora = ref(Date.now())
+function marcar(id, dato, ms = null) {
+  Object.assign(servicios[id], { dato, ms, t: Date.now() })
+}
+const formatoMs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`)
+alResponder.fn = (ms, ok) => marcar('gateway', ok ? 'respuesta OK' : 'error', ms)
+let ultimoMongo = ''
+let ultimaOrden = ''
+
 async function accion(fn) {
   error.value = ''
   try {
@@ -142,9 +172,14 @@ async function accion(fn) {
 async function ordenar() {
   pensando.value = true
   const d = await accion(() => gql(
-    'mutation($t: String!) { ordenar(texto: $t) { tipo accion segundos objetivo razon } }', { t: texto.value }))
+    'mutation($t: String!, $e: String) { ordenar(texto: $t, estrategia: $e) { tipo accion segundos objetivo razon apariencia latencia } }',
+    { t: texto.value, e: estrategia.value }))
   pensando.value = false
-  if (d) intencion.value = d.ordenar
+  if (d) {
+    intencion.value = d.ordenar
+    const i = d.ordenar
+    marcar('llm', `${i.tipo} ${i.objetivo ?? i.accion ?? ''}`.trim(), i.latencia != null ? i.latencia * 1000 : null)
+  }
   cargarHistorial()
 }
 
@@ -165,12 +200,23 @@ async function describir() {
   describiendo.value = true
   const d = await accion(() => gql('mutation { describir { texto objetos latencia } }'))
   describiendo.value = false
-  if (d) descripcion.value = d.describir
+  if (d) {
+    descripcion.value = d.describir
+    marcar('vlm', d.describir.texto, d.describir.latencia * 1000)
+  }
 }
 
 async function cargarHistorial() {
   const d = await gql('{ historial(limite: 15) { ts tipo datos } }').catch(() => null)
-  if (d) historial.value = d.historial
+  if (d) {
+    historial.value = d.historial
+    const e = d.historial[0]
+    if (e && e.ts !== ultimoMongo) {
+      if (ultimoMongo) marcar('mongo', `guardó: ${e.tipo} · ${hora(e.ts)}`)
+      else servicios.mongo.dato = `último: ${e.tipo} · ${hora(e.ts)}`
+      ultimoMongo = e.ts
+    }
+  }
 }
 
 // La foto se pide de a una: si el AG tarda, no se acumulan peticiones
@@ -178,7 +224,11 @@ let vivo = true
 async function bucleFoto() {
   while (vivo) {
     const d = await gql('{ foto }').catch(() => null)
-    if (d?.foto) foto.value = `data:image/jpeg;base64,${d.foto}`
+    if (d?.foto) {
+      foto.value = `data:image/jpeg;base64,${d.foto}`
+      const dist = estado.value?.distanciaCm
+      marcar('esp32', `cámara OK · ${dist != null ? `${dist} cm` : 'libre'}`)
+    }
     await new Promise((r) => setTimeout(r, 300))
   }
 }
@@ -210,23 +260,36 @@ function tecla(ev) {
 
 const cancelar = []
 let reloj
+let relojPanel
 onMounted(() => {
   cancelar.push(ws.on('connected', () => { conectado.value = true }))
   cancelar.push(ws.on('closed', () => { conectado.value = false }))
-  cancelar.push(suscribir(`subscription { estado { ${ESTADO} } }`, (d) => { estado.value = d.estado }))
+  cancelar.push(suscribir(`subscription { estado { ${ESTADO} } }`, (d) => {
+    estado.value = d.estado
+    const m = d.estado.mision
+    const o = `${d.estado.orden} (${d.estado.binario})${m ? ` · ${m.objetivo} con ${m.estrategia}` : ''}`
+    if (o !== ultimaOrden) { marcar('ag', o); ultimaOrden = o }
+  }))
   cancelar.push(suscribir('subscription { decisiones { n fuente accion razon latencia valida } }',
     (d) => {
-      decisiones.value = [d.decisiones, ...decisiones.value].slice(0, 15)
-      if (d.decisiones.accion === 'LLEGUE' && !sonando.value) tocarMusica()
+      const dec = d.decisiones
+      decisiones.value = [dec, ...decisiones.value].slice(0, 15)
+      if (dec.fuente === 'vlm' || dec.fuente === 'vla') marcar(dec.fuente, `${dec.accion}: ${dec.razon}`, dec.latencia * 1000)
+      // el VLA no dice LLEGUE: elige ALTO cuando cree que cumplió la misión
+      const llego = dec.accion === 'LLEGUE' || (dec.fuente === 'vla' && dec.accion === 'ALTO' && dec.valida)
+      if (llego && !sonando.value) tocarMusica()
     }))
   cargarHistorial()
   reloj = setInterval(cargarHistorial, 5000)
   bucleFoto()
+  relojPanel = setInterval(() => { ahora.value = Date.now() }, 500)
   window.addEventListener('keydown', tecla)
 })
 onUnmounted(() => {
   vivo = false
   clearInterval(reloj)
+  clearInterval(relojPanel)
+  alResponder.fn = null
   cancelar.forEach((f) => f())
   window.removeEventListener('keydown', tecla)
   musica.pause()
@@ -285,5 +348,13 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .lista li em { color: var(--suave); font-style: normal; font-size: .85rem; margin-left: 6px; }
 .lista li p { margin: 2px 0 0; color: var(--suave); font-size: .9rem; }
 .lista li.invalida b { color: var(--aviso); }
+.servicios { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-bottom: 16px; padding: 10px; }
+.servicios article { border: 1px solid var(--borde); border-radius: 8px; padding: 8px; min-width: 0; transition: border-color .3s, box-shadow .3s; }
+.servicios article.activo { border-color: var(--acento); box-shadow: 0 0 10px #3ddc9755; }
+.servicios header { display: block; margin: 0; } .servicios small { display: block; color: var(--suave); font-size: .75rem; }
+.servicios p { margin: 6px 0 0; font-size: .8rem; color: var(--suave); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.servicios article.activo p { color: var(--texto); }
+.servicios em { display: block; margin-top: 4px; font-style: normal; font-size: .75rem; color: var(--acento); font-variant-numeric: tabular-nums; }
+@media (max-width: 1000px) { .servicios { grid-template-columns: repeat(4, 1fr); } }
 @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
 </style>

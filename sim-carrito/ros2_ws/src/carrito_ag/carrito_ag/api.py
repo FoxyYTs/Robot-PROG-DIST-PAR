@@ -17,6 +17,7 @@ class Mision:
     objetivo: str
     estrategia: str
     mision: str
+    apariencia: Optional[str] = None  # misiones de objeto: cómo lo busca el VLM
 
 
 @strawberry.type

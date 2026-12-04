@@ -149,3 +149,11 @@ def test_ordenar_con_estrategia_y_latencia():
     assert r.errors is None and r.data['ordenar'] == {'tipo': 'MOVER', 'latencia': 1.5}
     assert ag.llamadas[-1] == ('ordenar', 've al baño', 'vla')
     assert correr(s, 'mutation { ordenar(texto: "x", estrategia: "magia") { tipo } }').errors
+
+
+def test_estado_con_mision_de_objeto():
+    # el AG guarda 'apariencia' en la misión de objeto: el tipo Mision tiene que aceptarla (si no, muere la subscription)
+    ag = AgFalso()
+    ag.mision = {'objetivo': 'objeto:yellow multimeter', 'estrategia': 'vla', 'mision': 'x', 'apariencia': 'small yellow box'}
+    r = correr(crear_schema(ag), '{ estado { mision { objetivo apariencia } } }')
+    assert r.errors is None and r.data['estado']['mision']['apariencia'] == 'small yellow box'
