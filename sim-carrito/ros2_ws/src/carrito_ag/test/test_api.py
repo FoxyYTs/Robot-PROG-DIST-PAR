@@ -21,9 +21,11 @@ class AgFalso:
     def foto_b64(self):
         return None
 
-    def ordenar(self, texto):
+    def ordenar(self, texto, estrategia=None):
+        self.llamadas.append(('ordenar', texto, estrategia))
         f = Future()
-        f.set_result({'tipo': 'MOVER', 'accion': 'ADELANTE', 'segundos': 1.0, 'objetivo': None, 'razon': 'ok'})
+        f.set_result({'tipo': 'MOVER', 'accion': 'ADELANTE', 'segundos': 1.0, 'objetivo': None, 'razon': 'ok',
+                      'latencia': 1.5})
         return f
 
     def mover(self, accion, segundos):
@@ -138,3 +140,12 @@ def test_intencion_con_apariencia():
     from carrito_ag.llm import validar
     i = validar('{"tipo": "MISION", "objetivo": "objeto", "objeto": "multimeter", "apariencia": "small yellow box"}')
     assert Intencion(frase='x', **i).apariencia == Interpretacion(**i).apariencia == 'small yellow box'
+
+
+def test_ordenar_con_estrategia_y_latencia():
+    ag = AgFalso()
+    s = crear_schema(ag)
+    r = correr(s, 'mutation { ordenar(texto: "ve al baño", estrategia: "vla") { tipo latencia } }')
+    assert r.errors is None and r.data['ordenar'] == {'tipo': 'MOVER', 'latencia': 1.5}
+    assert ag.llamadas[-1] == ('ordenar', 've al baño', 'vla')
+    assert correr(s, 'mutation { ordenar(texto: "x", estrategia: "magia") { tipo } }').errors

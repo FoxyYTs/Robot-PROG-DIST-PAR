@@ -82,7 +82,8 @@ class Localizador(Node):
             mision = json.loads(msg.data)
         except json.JSONDecodeError:
             mision = None
-        objeto = objeto_de(mision) if isinstance(mision, dict) else None
+        # Solo con 'regla': con 'vla' maneja el modelo y el localizador no le quita turnos en Ollama
+        objeto = objeto_de(mision) if isinstance(mision, dict) and mision.get('estrategia') == 'regla' else None
         apariencia = mision.get('apariencia') if objeto else None
         self.apariencia = apariencia if isinstance(apariencia, str) and APARIENCIA_VALIDA.match(apariencia) else None
         if objeto != self.objeto:
@@ -181,7 +182,8 @@ class Localizador(Node):
     def decision(self, accion, razon, segundos, valida):
         self.get_logger().info(f'{accion} ({segundos:.1f} s): {razon}')
         self.pub_decision.publish(String(data=json.dumps(
-            {'accion': accion, 'razon': razon, 'latencia': round(segundos, 2), 'valida': valida}, ensure_ascii=False)))
+            {'accion': accion, 'razon': razon, 'latencia': round(segundos, 2), 'valida': valida, 'fuente': 'vlm'},
+            ensure_ascii=False)))
 
 
 def main(args=None):

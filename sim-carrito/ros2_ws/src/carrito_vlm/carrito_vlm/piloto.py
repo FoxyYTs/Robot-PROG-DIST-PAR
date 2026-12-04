@@ -96,7 +96,7 @@ class Piloto(Node):
                 jpeg_b64(bgr), 'accion', ACCIONES, self.p('timeout'))
             self.pub_decision.publish(String(data=json.dumps(
                 {'accion': accion or 'ALTO', 'razon': razon, 'latencia': round(segundos, 2),
-                 'distancia_cm': round(distancia), 'valida': accion is not None}, ensure_ascii=False)))
+                 'distancia_cm': round(distancia), 'valida': accion is not None, 'fuente': 'vla'}, ensure_ascii=False)))
             if accion is None:
                 self.get_logger().warn(f'Respuesta no válida ({segundos:.1f} s): {razon}. ALTO')
                 time.sleep(1.0)

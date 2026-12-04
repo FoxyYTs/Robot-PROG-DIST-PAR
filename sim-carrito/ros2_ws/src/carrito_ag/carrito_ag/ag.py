@@ -87,12 +87,12 @@ class Agente(Node):
         self.create_timer(1.0, self.anunciar_mision)  # se repite para los pilotos que arrancan tarde
 
     # --- Acciones públicas (las usará también GraphQL) ---
-    def ordenar(self, frase):
-        """Interpreta la frase en otro hilo; devuelve un Future con la intención."""
+    def ordenar(self, frase, estrategia=None):
+        """Interpreta la frase en otro hilo; devuelve un Future con la intención. estrategia = la de la misión si sale una."""
         self.get_logger().info(f'Orden: {frase!r}')
-        return self.llm.submit(self._ordenar, frase)
+        return self.llm.submit(self._ordenar, frase, estrategia)
 
-    def _ordenar(self, frase):
+    def _ordenar(self, frase, estrategia=None):
         i = self.interpretar(frase)
         self.get_logger().info(f'LLM → {i}')
         self.ultima_intencion = {'frase': frase, **i}
@@ -100,7 +100,7 @@ class Agente(Node):
         if i['tipo'] == 'MOVER':
             self.mover(i['accion'], i['segundos'])
         elif i['tipo'] == 'MISION':
-            self.iniciar_mision(i['objetivo'], apariencia=i.get('apariencia'))
+            self.iniciar_mision(i['objetivo'], estrategia, apariencia=i.get('apariencia'))
         elif i['tipo'] == 'DESCRIBIR':
             d = self.describir(frase)
             i = {**i, 'razon': d['texto'] + (f" (veo: {', '.join(d['objetos'])})" if d['objetos'] else '')}
@@ -122,8 +122,13 @@ class Agente(Node):
         estrategia = estrategia or self.get_parameter('estrategia').value
         objeto = objetivo.split(':', 1)[1] if objetivo.startswith('objeto:') else None
         if objeto is not None:
-            # El localizador (VLM + tracker) ve el objeto y 'regla' se acerca; los pilotos VLM no compiten por la GPU
-            texto, estrategia = f'acércate a {objeto} y detente frente a él, sin chocarlo', 'regla'
+            # 'regla': el localizador (VLM + tracker) ve el objeto y el seguidor se acerca.
+            # 'vla': el modelo decide cada paso (lento, pero muestra el VLA); el localizador se pausa.
+            if not (apariencia and APARIENCIA_VALIDA.match(apariencia)):
+                apariencia = None
+            pista = f' (se ve como {apariencia})' if apariencia else ''
+            texto = f'acércate a {objeto}{pista} y detente frente a él, sin chocarlo'
+            estrategia = 'vla' if estrategia == 'vla' else 'regla'
         if (objeto is None and objetivo not in OBJETIVOS) or (objeto is not None and not OBJETO_VALIDO.match(objeto)) \
                 or estrategia not in ESTRATEGIAS:
             self.get_logger().error(f'Misión inválida: {objetivo}/{estrategia}')
@@ -132,7 +137,7 @@ class Agente(Node):
             self.modo = 'MISION'
             self.mision = {'objetivo': objetivo, 'estrategia': estrategia,
                            'mision': texto if objeto is not None else OBJETIVOS[objetivo]}
-            if objeto is not None and apariencia and APARIENCIA_VALIDA.match(apariencia):
+            if objeto is not None and apariencia:
                 self.mision['apariencia'] = apariencia  # el localizador la suma a la búsqueda del VLM
         self.get_logger().info(f'Misión {objetivo} con {estrategia}')
         self.registro.guardar('mision', self.mision)
@@ -161,12 +166,13 @@ class Agente(Node):
 
     def interpretar(self, frase):
         """Servicio de lenguaje (LLM): frase → intención validada. Si no responde, ALTO."""
+        t0 = time.monotonic()
         try:
             i = graphql(LENGUAJE_URL, 'query($t: String!) { interpretar(texto: $t) '
-                        '{ tipo accion segundos objetivo razon } }', {'t': frase}, timeout=20)['interpretar']
+                        '{ tipo accion segundos objetivo razon apariencia } }', {'t': frase}, timeout=20)['interpretar']
         except Exception as e:
-            return alto(f'servicio de lenguaje no disponible: {e}')
-        return i
+            i = alto(f'servicio de lenguaje no disponible: {e}')
+        return {**i, 'latencia': round(time.monotonic() - t0, 2)}
 
     def describir(self, pregunta='¿Qué ves?'):
         """Servicio de visión (VLM): describe lo que ve la cámara ahora → {texto, objetos, latencia}."""
@@ -209,7 +215,8 @@ class Agente(Node):
         mision = self.mision
         self.n_decision += 1
         dec = {'n': self.n_decision, 'ts': datetime.now(timezone.utc).isoformat(),
-               'fuente': mision['estrategia'] if mision else '?', 'accion': str(d.get('accion', '')),
+               'fuente': str(d.get('fuente') or (mision['estrategia'] if mision else '?')),
+               'accion': str(d.get('accion', '')),
                'razon': str(d.get('razon', '')), 'latencia': float(d.get('latencia', 0)),
                'valida': bool(d.get('valida', False))}
         self.decisiones.append(dec)

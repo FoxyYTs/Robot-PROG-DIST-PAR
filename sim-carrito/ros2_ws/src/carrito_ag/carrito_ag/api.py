@@ -28,6 +28,7 @@ class Intencion:
     objetivo: Optional[str]
     razon: str
     apariencia: Optional[str] = None  # solo misiones de objeto: pista visual para el VLM
+    latencia: Optional[float] = None  # segundos que tardó el servicio de lenguaje (LLM)
 
 
 @strawberry.type
@@ -85,10 +86,12 @@ def crear_schema(ag):
     @strawberry.type
     class Mutation:
         @strawberry.mutation(description='Frase en lenguaje natural → LLM → intención validada')
-        async def ordenar(self, texto: str) -> Intencion:
+        async def ordenar(self, texto: str, estrategia: Optional[str] = None) -> Intencion:
             if not texto.strip() or len(texto) > 300:
                 raise ValueError('texto vacío o de más de 300 caracteres')
-            i = await asyncio.wrap_future(ag.ordenar(texto))
+            if estrategia is not None and estrategia not in ESTRATEGIAS:
+                raise ValueError(f'estrategia inválida; usa una de {ESTRATEGIAS}')
+            i = await asyncio.wrap_future(ag.ordenar(texto, estrategia))
             return Intencion(frase=texto, **i)
 
         @strawberry.mutation(description='Movimiento directo sin LLM')
