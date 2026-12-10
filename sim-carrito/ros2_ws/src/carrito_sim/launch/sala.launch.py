@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 import os
 
 from ament_index_python.packages import get_package_share_directory

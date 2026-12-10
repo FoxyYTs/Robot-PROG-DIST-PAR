@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Con con_ag:=true el piloto solo trabaja cuando el AG lo elige por /ag/mision; sin él, siempre (evaluaciones)."""
 import json
 

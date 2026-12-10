@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 from carrito_ag.ag import binario, orden_arbitrada
 from carrito_ag.llm import SEG_DEFECTO, SEG_MAX, SEG_MIN, interpretar, validar
 

@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 # Imagen del taller TurtleBot3 (ROS 2 Humble + Gazebo Fortress + ros_gz), ya construida en este PC.
 # ollama, mongo y front corren siempre; front en http://localhost:8081, AG (GraphQL) en http://127.0.0.1:8000/graphql; la simulación va en el perfil "sim" y el carrito real en "real"
 services:

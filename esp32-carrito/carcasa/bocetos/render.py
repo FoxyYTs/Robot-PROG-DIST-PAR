@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 # Boceto 3D de las dos carcasas (cajas y cilindros, z-buffer propio). Unidades: mm.
 # x = derecha, y = hacia atrás (0 = cara frontal), z = arriba.
 import math, sys

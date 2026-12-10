@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Percepción por cámara: busca el objetivo de la misión (un color) y publica dónde está en la imagen.
 
 Los rangos de color se pueden calibrar en el sitio (/ag/calibrar): la luz cambia el tono del mismo objeto

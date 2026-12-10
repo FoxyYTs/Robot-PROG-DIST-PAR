@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./

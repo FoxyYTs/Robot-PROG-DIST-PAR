@@ -1,3 +1,4 @@
+// © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 // Cliente GraphQL: queries y mutations al API gateway (/graphql), subscriptions directo al AG (/graphql-ws)
 import { createClient } from 'graphql-ws'
 

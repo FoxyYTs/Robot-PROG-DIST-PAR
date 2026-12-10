@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 # Boceto C: soporte colgado del borde frontal del chasis (fotos de José del 26-nov). Medidas estimadas.
 import math, sys
 from PIL import Image, ImageDraw, ImageFont

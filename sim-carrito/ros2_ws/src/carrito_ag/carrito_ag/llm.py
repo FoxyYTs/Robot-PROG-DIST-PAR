@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """LLM del AG: frase del usuario → intención de una lista cerrada. Nunca mueve el carrito por sí mismo."""
 import json
 import os

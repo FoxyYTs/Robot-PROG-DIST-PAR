@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 # AG + los tres pilotos. Cada piloto propone en /ag/propuesta/<estrategia> y solo trabaja si el AG lo elige;
 # el AG es el único que publica /car/command. Lo incluyen sala.launch.py y real.launch.py con piloto:=ag.
 from launch import LaunchDescription

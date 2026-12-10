@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Corre escenarios fijos contra el piloto que esté activo y mide si llega a la pelota.
 
 Uso (dentro del contenedor, con la simulación corriendo):

@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Localizador de cualquier objeto: mira (el VLM da la caja, ~4 s), da un paso corto y vuelve a mirar.
 
 Trabaja solo con misiones `objeto:<nombre>` del AG y publica /car/objetivo como el detector de color:

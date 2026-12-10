@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """API GraphQL del AG (Strawberry sobre FastAPI). Corre en el mismo proceso que el nodo ROS 2."""
 import asyncio
 import os

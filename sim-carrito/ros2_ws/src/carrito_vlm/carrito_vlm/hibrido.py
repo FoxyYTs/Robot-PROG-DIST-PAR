@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Piloto híbrido: el VLM elige la intención y un ejecutor a 5 Hz la cumple con el detector OpenCV y el ultrasónico."""
 import json
 import math

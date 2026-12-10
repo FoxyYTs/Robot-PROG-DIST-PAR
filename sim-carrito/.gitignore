@@ -6,3 +6,6 @@ ros2_ws/calibracion_colores.json
 
 # Modo Wall-E: el MP3 tiene derechos de autor, va solo en local
 frontend/public/musica/*.mp3
+
+# Modelos YOLO/CLIP de la evaluación (1,1 GB), solo en local
+/yolo/

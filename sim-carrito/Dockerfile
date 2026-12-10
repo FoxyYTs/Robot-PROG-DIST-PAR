@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 # Imagen del taller TurtleBot3 + lo que necesita el AG para GraphQL y Mongo
 FROM hands-on-workshop-turtlebot-3-simulation-in-gazebo-ros2_humble_gazebo:latest
 RUN apt-get update && apt-get install -y --no-install-recommends python3-pip && rm -rf /var/lib/apt/lists/* \

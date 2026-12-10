@@ -1,4 +1,5 @@
 <?xml version="1.0"?>
+<!-- © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE. -->
 <!-- Sala de ~5x4 m con muebles, una pelota roja de 15 cm y el carrito (cámara + "HC-SR04"). Gazebo Fortress. -->
 <sdf version="1.8">
   <world name="sala">

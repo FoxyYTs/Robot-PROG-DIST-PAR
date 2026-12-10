@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 # Carrito real: la cámara por HTTP y la distancia por micro-ROS reemplazan a Gazebo y puente.py.
 # El micro-ros-agent corre aparte (servicio "agente" del compose).
 import os

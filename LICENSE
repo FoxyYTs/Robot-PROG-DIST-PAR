@@ -1,0 +1,65 @@
+Copyright (c) 2026 José Andrés Daza Gallego
+Todos los derechos reservados.
+
+Este repositorio es público para poder consultarse y evaluarse, pero NO es
+software libre ni de código abierto: publicarlo no concede ningún permiso
+distinto de los que se indican aquí.
+
+OBRAS CUBIERTAS
+
+Obras originales de José Andrés Daza Gallego ("el autor"), elaboradas como
+proyecto del Parcial II de ING01206 Programación Distribuida y Paralela,
+Politécnico Colombiano Jaime Isaza Cadavid, 2026-2:
+
+  - El firmware del ESP32 y el soporte impreso (esp32-carrito/).
+  - Los paquetes de ROS 2, la simulación, el API gateway, la página de
+    control y los archivos de despliegue (sim-carrito/).
+  - El informe, con sus textos, figuras, tablas y diagramas (informe/).
+  - Los datos medidos, los resultados de las pruebas y su análisis.
+
+Cubre también todas las versiones anteriores que están en el historial de
+este repositorio.
+
+USO PERMITIDO
+
+1. Cualquier persona puede ver este repositorio en GitHub, y bifurcarlo
+   (fork) dentro de GitHub, en los términos del servicio de esa plataforma.
+2. Se concede al docente del curso un permiso limitado, no exclusivo,
+   intransferible y revocable para leer, construir, ejecutar y reproducir
+   estas obras con el único fin de evaluar el trabajo del autor.
+
+USOS NO AUTORIZADOS
+
+Sin autorización previa, expresa y por escrito del autor, no se permite:
+
+  1. Publicar, distribuir, comunicar públicamente o reproducir estas obras,
+     total o parcialmente (texto, figuras, tablas, código, datos o análisis),
+     en artículos, ponencias, libros, material de curso, otros repositorios,
+     sitios web o cualquier otro medio.
+  2. Crear obras derivadas a partir de ellas.
+  3. Atribuir su autoría o coautoría a una persona distinta del autor, o
+     presentarlas como trabajo propio en una entrega académica.
+  4. Usarlas con fines comerciales.
+  5. Usarlas para entrenar o ajustar modelos de inteligencia artificial.
+
+Para pedir una autorización: https://github.com/FoxyYTs
+
+DERECHOS MORALES
+
+Conforme a la Ley 23 de 1982 y a la Decisión Andina 351 de 1993, el autor
+conserva sus derechos morales, que son irrenunciables e inalienables, en
+particular el de ser reconocido como autor (paternidad) y el de oponerse a
+toda deformación o modificación de la obra (integridad).
+
+SIN GARANTÍA
+
+El software se entrega "tal cual", sin garantía de ningún tipo. Controla un
+robot físico: quien lo ejecute lo hace bajo su propia responsabilidad, y el
+autor no responde por daños derivados de su uso.
+
+CÓDIGO DE TERCEROS
+
+Las bibliotecas, imágenes y modelos que usa el proyecto pertenecen a sus
+autores y se descargan de sus fuentes originales. Ver THIRD_PARTY_NOTICES.md.
+Esta licencia no restringe los derechos que las licencias de terceros otorgan
+sobre su código original.

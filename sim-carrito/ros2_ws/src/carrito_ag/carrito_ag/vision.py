@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Subgrafo de visión (VLM): describe lo que ve la cámara del carrito a pedido. Nodo ROS (lee /car/image_raw)."""
 import asyncio
 from typing import List, Optional

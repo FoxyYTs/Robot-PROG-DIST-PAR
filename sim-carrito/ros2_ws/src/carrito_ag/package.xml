@@ -4,6 +4,7 @@
   <version>0.1.0</version>
   <description>Agente central (AG): interpreta órdenes con un LLM y arbitra qué piloto mueve el carrito</description>
   <maintainer email="64937979+FoxyYTs@users.noreply.github.com">José Andrés</maintainer>
+  <!-- © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE. -->
   <license>Proprietary</license>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>std_msgs</exec_depend>

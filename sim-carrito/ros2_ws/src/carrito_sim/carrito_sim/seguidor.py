@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Regla temporal "buscar la pelota y acercarse". La reemplaza el VLM/LLM, que publicará en el mismo /car/command."""
 import math
 

@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Piloto VLM puro: parar → foto → el VLM elige la acción → moverse un rato → repetir."""
 import json
 import math

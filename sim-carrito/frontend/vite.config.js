@@ -1,3 +1,4 @@
+// © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 

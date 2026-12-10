@@ -8,3 +8,13 @@ __pycache__/
 .pytest_cache/
 *.FCBak
 .env
+!/LICENSE
+!/THIRD_PARTY_NOTICES.md
+!/informe/
+/informe/*.aux
+/informe/*.fdb_latexmk
+/informe/*.fls
+/informe/*.log
+/informe/*.out
+/informe/*.toc
+/informe/*.xmpi

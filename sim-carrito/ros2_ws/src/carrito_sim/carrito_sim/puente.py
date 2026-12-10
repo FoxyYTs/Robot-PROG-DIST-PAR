@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """ESP32 virtual: la misma interfaz y las mismas reglas que esp32-carrito/src/main.cpp, pero mueve el carrito de Gazebo."""
 import math
 

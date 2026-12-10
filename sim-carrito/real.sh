@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 # Maneja el carrito real: agente micro-ROS + cámara del ESP32 + detector + piloto.
 #   PILOTO=ag|regla|vlm|hibrido|ninguno   (por defecto ag: órdenes por /ag/orden; ninguno = a mano con /car/command)
 #   CAMARA_URL=http://<ip del ESP32>/capture

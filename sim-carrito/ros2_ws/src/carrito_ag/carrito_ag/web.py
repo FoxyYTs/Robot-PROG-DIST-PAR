@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Servidor GraphQL común a los subgrafos (robot, lenguaje, visión): FastAPI + uvicorn en un hilo, solo en este PC."""
 import os
 import threading

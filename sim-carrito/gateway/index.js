@@ -1,3 +1,4 @@
+// © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 // API gateway del carrito (patrón del taller 7, graphql-apollo/federation/gateway.js): compone en un solo
 // supergrafo los subgrafos robot (AG), lenguaje (LLM) y visión (VLM). El front solo habla con este gateway.
 // shortcut: @apollo/gateway con IntrospectAndCompose sirve para clase; en producción Apollo recomienda Apollo Router + rover.

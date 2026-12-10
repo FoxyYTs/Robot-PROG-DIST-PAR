@@ -1,3 +1,4 @@
+// © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 // Carrito: ESP32-CAM AI Thinker + L298N, controlado por micro-ROS (/car/command, UInt8; publica /car/distancia)
 // La imagen va por HTTP (GET /capture → JPEG 320x240): micro-ROS no está pensado para mensajes grandes
 #include <Arduino.h>

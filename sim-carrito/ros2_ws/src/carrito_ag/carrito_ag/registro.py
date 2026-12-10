@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Historial de eventos del AG en MongoDB. Si Mongo no está, se pierde el historial pero el robot sigue."""
 import os
 from concurrent.futures import ThreadPoolExecutor

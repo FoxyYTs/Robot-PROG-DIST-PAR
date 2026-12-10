@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 # Comprueba que las placas, cables y chasis no se crucen con el soporte (volumen común ≈ 0).
 # Correr después de soporte_frontal.py:  freecadcmd verificar_choques.py
 import os

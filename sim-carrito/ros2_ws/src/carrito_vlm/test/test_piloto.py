@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 import math
 
 from carrito_sim.seguidor import ALTO, DERECHA, IZQUIERDA

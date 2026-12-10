@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 # Soporte frontal del carrito: ESP32-CAM arriba, HC-SR04 abajo, colgado del borde del acrílico (diseño C).
 # Correr:  freecadcmd soporte_frontal.py   → soporte_frontal.FCStd (editable) y soporte_frontal.stl (listo para imprimir)
 # Ejes del modelo (como va montado): x = derecha mirando el carrito de frente, y = hacia atrás (0 = cara frontal),

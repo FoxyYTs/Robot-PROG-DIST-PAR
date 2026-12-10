@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Agente central (AG): único nodo que publica /car/command.
 
 Recibe órdenes de texto (tópico /ag/orden o GraphQL en :8000/graphql), las interpreta con el LLM

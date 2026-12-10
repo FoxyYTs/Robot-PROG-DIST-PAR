@@ -1,3 +1,4 @@
+<!-- © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE. -->
 <template>
   <header>
     <h1>Carrito <span>· agente</span></h1>

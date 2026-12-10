@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Cliente de Ollama compartido por los pilotos: imagen + texto → una opción de una lista cerrada."""
 import base64
 import json

@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Elige el modelo con datos: fotos de casos conocidos → acierto y latencia por modelo.
 
   ros2 run carrito_vlm benchmark capturar           (con la simulación corriendo, piloto:=ninguno)

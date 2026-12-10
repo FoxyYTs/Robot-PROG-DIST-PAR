@@ -4,6 +4,7 @@
   <version>0.1.0</version>
   <description>Carrito ESP32-CAM simulado en Gazebo: sala con pelota, cámara, HC-SR04 y la misma interfaz /car/command del firmware</description>
   <maintainer email="64937979+FoxyYTs@users.noreply.github.com">José Andrés</maintainer>
+  <!-- © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE. -->
   <license>Proprietary</license>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>std_msgs</exec_depend>

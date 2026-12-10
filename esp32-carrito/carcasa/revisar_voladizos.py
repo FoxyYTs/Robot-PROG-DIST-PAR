@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 # Busca caras que miran hacia abajo y no están en la cama, con la pieza en la orientación de impresión del STL.
 import os
 

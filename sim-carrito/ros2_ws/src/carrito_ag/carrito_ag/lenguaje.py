@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 """Subgrafo de lenguaje (LLM): interpreta frases del usuario. No mueve nada; el AG decide qué hacer con la intención."""
 import os
 import time

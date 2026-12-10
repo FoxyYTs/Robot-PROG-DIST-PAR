@@ -1,0 +1,767 @@
+% © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
+\documentclass[11pt,letterpaper]{article}
+
+% ---------------------------------------------------------------
+% Informe final — Carrito con agente central (Programación Distribuida y Paralela)
+% Compilar:  latexmk -pdf informe_es.tex
+% ---------------------------------------------------------------
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla,es-nodecimaldot]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{fancyhdr}
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Carrito robot con agente central}
+\fancyhead[R]{\small ING01206 · PCJIC}
+\fancyfoot[L]{\scriptsize\color{gray}\textcopyright{} 2026 J.\,A. Daza Gallego · Todos los derechos reservados · Uso exclusivo para evaluación}
+\fancyfoot[R]{\thepage}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{makecell}
+\usepackage{float}
+\usepackage{graphicx}
+\graphicspath{{figuras/}{../sim-carrito/ros2_ws/resultados/benchmark/}}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{xcolor}
+
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\footnotesize, frame=single, breaklines=true,
+        keywordstyle=\color{blue!60!black}\bfseries, commentstyle=\color{gray}\itshape,
+        columns=fullflexible, numbers=none, showstringspaces=false,
+        literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1 {ñ}{{\~n}}1 {×}{{$\times$}}1}
+
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, backgrounds}
+\tikzset{
+  inicio/.style={rectangle, rounded corners=8pt, draw, fill=gray!15, minimum width=3cm, minimum height=0.8cm, align=center, font=\small},
+  proceso/.style={rectangle, draw, fill=blue!8, text width=5.2cm, minimum height=0.8cm, align=center, font=\small},
+  decision/.style={diamond, draw, fill=orange!15, aspect=2.2, inner sep=1pt, text width=2.6cm, align=center, font=\small},
+  servicio/.style={rectangle, rounded corners=3pt, draw, fill=blue!8, text width=2.9cm, minimum height=1.05cm, align=center, font=\small},
+  externo/.style={servicio, fill=green!10},
+  robot/.style={servicio, fill=orange!15},
+  flecha/.style={-{Stealth[length=2.5mm]}, thick},
+  doble/.style={{Stealth[length=2.5mm]}-{Stealth[length=2.5mm]}, thick},
+  nota/.style={font=\scriptsize, align=center, fill=white, inner sep=1.5pt},
+}
+
+\usepackage[hidelinks]{hyperref}
+\def\UrlBreaks{\do\_\do.\do/}
+\usepackage{hyperxmp}
+\hypersetup{pdftitle={Carrito robot con agente central: un sistema distribuido con ROS 2, GraphQL y modelos de lenguaje y visión},
+            pdfauthor={José Andrés Daza Gallego},
+            pdfsubject={ING01206 Programación Distribuida y Paralela — Informe final del Parcial II},
+            pdfkeywords={sistemas distribuidos, microservicios, ROS 2, micro-ROS, GraphQL Federation, ESP32, LLM, VLM},
+            pdfcopyright={Copyright (c) 2026 José Andrés Daza Gallego. Todos los derechos reservados. Uso exclusivo para la evaluación de ING01206 (PCJIC); cualquier otro uso, incluida su publicación total o parcial, requiere autorización escrita del autor.},
+            pdflicenseurl={},
+            pdfdate={2026-12-10}}
+
+\makeatletter\renewcommand*\l@section[2]{\ifnum\c@tocdepth>\z@\addvspace{0.6em}{\bfseries\@dottedtocline{1}{0em}{2em}{#1}{#2}}\fi}\renewcommand*\l@subsection{\@dottedtocline{2}{2em}{2.6em}}\makeatother
+\renewcommand{\lstlistingname}{Código}
+
+\begin{document}
+\sloppy
+
+% ---------------- Portada ----------------
+\begin{titlepage}
+  \centering
+  \vspace*{1.5cm}
+  {\large Politécnico Colombiano Jaime Isaza Cadavid\par}
+  {\normalsize Facultad de Ingenierías · Ingeniería Informática\par}
+  \vspace{2.5cm}
+  {\LARGE\bfseries Carrito robot con agente central\par}
+  \vspace{0.6cm}
+  {\Large Un sistema distribuido con ROS~2, GraphQL y modelos de lenguaje y visión\par}
+  \vspace{2.5cm}
+  {\large Informe final\par}
+  \vspace{0.3cm}
+  {\normalsize ING01206 — Programación Distribuida y Paralela\par}
+  \vfill
+  {\large José Andrés Daza Gallego\par}
+  \vspace{0.8cm}
+  {\normalsize Docente: Diego León Ramírez Bedoya\par}
+  \vspace{0.8cm}
+  {\normalsize Rionegro, Antioquia · Diciembre de 2026\par}
+  \vspace{0.8cm}
+  {\footnotesize \textcopyright{} 2026 José Andrés Daza Gallego. Todos los derechos reservados.\par}
+\end{titlepage}
+
+% ---------------- Aviso de derechos ----------------
+\thispagestyle{empty}
+\vspace*{\fill}
+\begin{small}
+\textbf{\textcopyright{} 2026 José Andrés Daza Gallego. Todos los derechos reservados.}
+
+Este informe, sus figuras, tablas y diagramas, el firmware del ESP32, los paquetes de ROS~2, el API gateway, la página de control, el soporte impreso y los datos medidos que lo acompañan son obras originales de su autor, elaboradas como entrega del curso ING01206 Programación Distribuida y Paralela (Politécnico Colombiano Jaime Isaza Cadavid, 2026-2).
+
+Se concede al docente del curso un permiso limitado, no exclusivo, intransferible y revocable para leer, ejecutar y reproducir estas obras con el único fin de evaluar el trabajo del autor. Sin autorización previa, expresa y por escrito del autor no se permite publicarlas, distribuirlas ni reproducirlas, total o parcialmente (incluidos texto, figuras, tablas, código, datos y análisis), en artículos, ponencias, libros, material de curso u otros medios; crear obras derivadas; atribuir su autoría o coautoría a otra persona; ni usarlas con fines comerciales o para entrenar modelos de inteligencia artificial.
+
+El autor conserva sus derechos morales conforme a la Ley~23 de 1982 y la Decisión Andina~351 de 1993. La idea general de la arquitectura (un agente central conectado a los demás servicios) fue propuesta por el docente. Las bibliotecas, imágenes y modelos usados pertenecen a sus respectivos autores: ver \texttt{THIRD\_PARTY\_NOTICES.md} en el repositorio.
+\end{small}
+\newpage
+
+{\setlength{\parskip}{0pt}\tableofcontents}
+\newpage
+
+% ===============================================================
+\section*{Resumen}
+\addcontentsline{toc}{section}{Resumen}
+
+En este proyecto construí un carrito robot que obedece órdenes en español (``avanza un poco'', ``¿qué ves?'', ``busca la bolsa morada'') y que funciona como un sistema distribuido. El carrito es un ESP32-CAM con dos motores, una cámara y un sensor ultrasónico; todo lo demás corre en un computador, en contenedores Docker. Un \textbf{agente central} (AG) recibe las órdenes y coordina los demás servicios: un modelo de lenguaje (LLM) que entiende la frase, un modelo de visión (VLM) que mira la cámara, una base de datos MongoDB y los pilotos que proponen movimientos. La página web habla con un API gateway GraphQL federado que une tres subgrafos. El robot y el computador se comunican por WiFi con micro-ROS. Como los modelos tardan segundos en responder, ninguno mueve el carrito directamente: el agente es el único que da órdenes y el ESP32 frena solo si deja de recibirlas. En el piso real, con la versión final, el carrito encontró y alcanzó un objeto en las tres misiones en que se le pidió bien (58, 62 y 75~s).
+
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+
+In this project I built a robot car that follows written orders in Spanish (``move forward a little'', ``what do you see?'', ``find the purple bag'') and works as a distributed system. The car is an ESP32-CAM with two motors, a camera and an ultrasonic sensor; everything else runs on a computer inside Docker containers. A \textbf{central agent} receives the orders and coordinates the other services: a language model (LLM) that understands the sentence, a vision model (VLM) that looks through the camera, a MongoDB database and the pilots that propose movements. The web page talks to a federated GraphQL API gateway that joins three subgraphs. The robot and the computer communicate over WiFi using micro-ROS. Since the models take seconds to answer, none of them moves the car directly: the agent is the only one that sends commands, and the ESP32 stops by itself if it stops receiving them. On the real floor, with the final version, the car found and reached an object in the three missions that were requested correctly (58, 62 and 75~s).
+
+% ===============================================================
+\clearpage
+\section{Introducción}
+
+Manejar un robot con lenguaje natural obliga a juntar programas muy distintos: uno que entienda la frase, otro que entienda la imagen, otro que mueva los motores y una página para que la persona lo use. No caben todos en el robot: el ESP32 tiene muy poca memoria y el modelo de visión necesita una tarjeta gráfica. Por eso el proyecto es, por necesidad, un \textbf{sistema distribuido}: varias piezas en máquinas distintas que se comunican por red.
+
+El reto es que esas piezas van a velocidades muy diferentes. El modelo de visión tarda unos 4 o 5~segundos por imagen, pero un carrito que anda por el piso tiene que poder frenar en menos de medio segundo. Además, el WiFi se cae y los servicios fallan, y nada de eso puede dejar el carrito andando solo.
+
+Los objetivos fueron:
+\begin{enumerate}
+  \item Manejar el carrito con frases en español, con un LLM que las interprete.
+  \item Que el carrito describa lo que ve y se acerque a cualquier objeto que se le pida.
+  \item Organizar todo como microservicios detrás de un API gateway, con una sola página que los use.
+  \item Que funcione igual en simulación y con el carrito real.
+  \item Que ninguna falla (de un modelo, de la red o de un servicio) deje el carrito moviéndose.
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{Temas de la materia y dónde se usan en el proyecto.}
+\small
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+Tema & Dónde está \\
+\midrule
+Microservicios & Subgrafos robot, lenguaje y visión; si se cae lenguaje o visión, el carrito se sigue manejando con los botones \\
+Contenedores & Docker Compose con perfiles \texttt{sim} y \texttt{real} \\
+API Gateway & Apollo Federation en el puerto 4000 \\
+GraphQL & Consultas, mutaciones y suscripciones (por WebSocket) \\
+Middleware y mensajería & ROS~2 (DDS) entre los nodos; micro-ROS entre el computador y el ESP32 \\
+Cliente web & Vue~3 servido por nginx, que también hace de proxy \\
+Base de datos & MongoDB, con el historial de órdenes y decisiones \\
+Hilos y concurrencia & Ejecutor multihilo, colas de hilos y candados en el AG; temporizador y \emph{mutex} en el ESP32 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ===============================================================
+\clearpage
+\section{Arquitectura del sistema}
+
+\subsection{Vista general}
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=1.1cm and 1.5cm]
+  \node (web) [servicio] {Navegador\\ {\scriptsize Vue 3}};
+  \node (nginx) [servicio, right=of web] {nginx\\ {\scriptsize :8081}};
+  \node (gw) [servicio, right=of nginx] {API gateway\\ {\scriptsize Apollo, :4000}};
+  \node (ag) [servicio, fill=red!12, line width=1pt, below=1.8cm of gw] {\textbf{Agente (AG)}\\ {\scriptsize subgrafo robot, :8000}};
+  \node (len) [servicio, right=2.1cm of gw] {Lenguaje (LLM)\\ {\scriptsize subgrafo, :8001}};
+  \node (vis) [servicio, right=2.1cm of ag] {Visión (VLM)\\ {\scriptsize subgrafo, :8002}};
+  \node (groq) [externo, above=1.1cm of len] {Groq (nube)\\ {\scriptsize qwen3.8-27b}};
+  \node (oll) [externo, right=1.3cm of vis] {Ollama (GPU)\\ {\scriptsize qwen3-vl 4B, :11434}};
+  \node (mongo) [externo, below=1.8cm of web] {MongoDB\\ {\scriptsize historial, :27017}};
+  \node (pil) [servicio, below=1.6cm of vis] {Pilotos y localizador\\ {\scriptsize regla · VLM · VLA}};
+  \node (uros) [servicio, below=1.6cm of ag] {Agente micro-ROS\\ {\scriptsize UDP 8888}};
+  \node (cam) [servicio, right=1.3cm of pil] {Nodo de cámara\\ {\scriptsize \texttt{camara\_esp32}}};
+  \node (esp) [robot, below=1.5cm of uros] {\textbf{ESP32-CAM}\\ {\scriptsize motores, HC-SR04, cámara}};
+  \draw [doble] (web) -- (nginx);
+  \draw [doble] (nginx) -- node[nota, above=2pt]{\texttt{/graphql}} (gw);
+  \draw [doble] (nginx) |- node[nota, pos=0.3]{\texttt{/graphql-ws}} ([yshift=3mm]ag.west);
+  \draw [doble] (gw) -- (ag);
+  \draw [doble] (gw) -- (len);
+  \draw [doble] (gw.south east) -- (vis.north west);
+  \draw [doble] (ag.north east) -- (len.south west);
+  \draw [doble] (ag) -- node[nota, below=1pt]{HTTP} (vis);
+  \draw [doble] (len) -- (groq);
+  \draw [doble] (vis) -- (oll);
+  \draw [flecha] ([yshift=-3mm]ag.west) -- ([yshift=-3mm]mongo.east);
+  \draw [doble] (ag.south east) -- node[nota]{misión / propuesta} (pil.north west);
+  \draw [doble] (pil.north east) -- (oll.south west);
+  \draw [flecha] (cam) -- node[nota, below=1pt]{imagen} (pil);
+  \draw [doble] (ag) -- node[nota]{\texttt{/car/command}\\ \texttt{/car/distancia}} (uros);
+  \draw [doble] (uros) -- node[nota]{WiFi} (esp);
+  \draw [flecha] (esp) -| node[nota, pos=0.25]{video MJPEG por WiFi, :81} (cam);
+  \begin{scope}[on background layer]
+    \node [draw=gray, dashed, rounded corners, fill=gray!5, inner sep=9pt, fit=(ag)(len)(vis)(pil)(cam)(uros)(gw)(nginx)(mongo)(web)(oll), label={[font=\scriptsize, gray]below left:Computador (Docker)}] {};
+  \end{scope}
+\end{tikzpicture}}
+\caption{Arquitectura del sistema. Azul: servicios propios; verde: servicios de terceros; naranja: el robot.}
+\label{fig:arquitectura}
+\end{figure}
+
+\textbf{Explicación.} La persona usa la página web. Todas sus consultas y órdenes entran por un solo punto, el API gateway, que reparte cada parte al servicio que corresponde: el AG (estado del robot y movimiento), lenguaje (interpretar frases) o visión (describir la imagen). Solo las suscripciones en vivo van directo al AG, porque \texttt{@apollo/gateway} no las federa. El AG es el centro: llama a los otros servicios por HTTP, habla con los pilotos por ROS~2 y es el \textbf{único} que publica en \texttt{/car/command}, el tópico que mueve el carrito.
+
+\subsection{Los servicios}
+
+\begin{table}[H]
+\centering
+\caption{Servicios del sistema. Todos los puertos TCP del computador propios escuchan solo en \texttt{127.0.0.1}.}
+\small
+\begin{tabularx}{\linewidth}{lllX}
+\toprule
+Servicio & Tecnología & Puerto & Qué hace \\
+\midrule
+Página de control & Vue 3 + nginx & 8081 & Cámara en vivo, órdenes, botón de ALTO, decisiones e historial \\
+API gateway & Apollo Federation (Node) & 4000 & Une los tres subgrafos en un solo esquema \\
+Subgrafo robot (AG) & Python, rclpy, Strawberry & 8000 & Estado, misiones y movimiento \\
+Subgrafo lenguaje & Python, Strawberry & 8001 & Frase $\to$ intención, con Groq \\
+Subgrafo visión & Python, rclpy, Strawberry & 8002 & Describe la imagen, con Ollama \\
+MongoDB & mongo:7 & 27017 & Historial de órdenes, misiones y decisiones \\
+Ollama & qwen3-vl 4B en GPU & 11434 & Modelo de visión local \\
+Agente micro-ROS & micro-ROS & UDP 8888 & Puente entre ROS~2 y el ESP32 \\
+ESP32-CAM & Arduino / PlatformIO & 80 y 81 & Estado y foto (80), video (81) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Una sola consulta puede cruzar los tres subgrafos, y quien la hace no se entera de que son programas distintos:
+
+\begin{lstlisting}[caption={Consulta que el gateway reparte entre robot, lenguaje y visión.}]
+{
+  estado { modo binario }                        # subgrafo robot
+  interpretar(texto: "hola") { tipo razon }      # subgrafo lenguaje
+  ultimaDescripcion { texto }                    # subgrafo visión
+}
+\end{lstlisting}
+
+\subsection{La comunicación con el robot}
+
+\begin{table}[H]
+\centering
+\caption{Tópicos principales de ROS~2.}
+\small
+\begin{tabularx}{\linewidth}{llX}
+\toprule
+Tópico & Tipo & Contenido \\
+\midrule
+\texttt{/car/command} & \texttt{UInt8} & Orden para los motores, a 5~Hz. Solo lo publica el AG \\
+\texttt{/car/distancia} & \texttt{Range} & Distancia del ultrasónico (infinito = sin eco) \\
+\texttt{/car/image\_raw} & \texttt{Image} & Imagen de la cámara, 320$\times$240 \\
+\texttt{/car/objetivo} & \texttt{Point} & Dónde está lo que se busca \\
+\texttt{/ag/mision} & \texttt{String} (JSON) & Misión activa y qué piloto la maneja \\
+\texttt{/ag/propuesta/\{regla,vlm,vla\}} & \texttt{UInt8} & Movimiento que propone cada piloto \\
+\texttt{/car/decision} & \texttt{String} (JSON) & Qué decidió un modelo, por qué y cuánto tardó \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La orden de movimiento cabe en \textbf{un byte}: los 3 bits bajos son la orden y los 5 altos la duración, en pasos de 50~ms (0 significa ``hasta nueva orden'').
+
+\begin{table}[H]
+\centering
+\caption{Códigos de \texttt{/car/command}. Ejemplo: $44 = 4 + (5 \ll 3)$ es DERECHA durante 250~ms.}
+\begin{tabular}{llccc}
+\toprule
+Bits bajos & Orden & & Bits bajos & Orden \\
+\midrule
+\texttt{000} (0) & ALTO & & \texttt{100} (4) & DERECHA \\
+\texttt{001} (1) & ADELANTE & & \texttt{101} (5) & CURVA\_IZQ \\
+\texttt{010} (2) & ATRÁS & & \texttt{110} (6) & CURVA\_DER \\
+\texttt{011} (3) & IZQUIERDA & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La imagen no va por micro-ROS, que no está pensado para mensajes grandes, sino por HTTP como video MJPEG. Así cada canal lleva lo que mejor sabe llevar.
+
+% ===============================================================
+\clearpage
+\section{El robot: hardware y firmware}
+
+\subsection{Montaje}
+
+\begin{table}[H]
+\centering
+\caption{Componentes del carrito.}
+\begin{tabular}{ll}
+\toprule
+Componente & Detalle \\
+\midrule
+Microcontrolador y cámara & ESP32-CAM AI-Thinker con sensor OV3660 \\
+Driver de motores & L298N, control por PWM en IN1--IN4 (GPIO 13, 14, 15 y 2) \\
+Motores & 2 motorreductores DC \\
+Sensor & HC-SR04 (TRIG GPIO4, ECHO GPIO12 por divisor 1~k$\Omega$/2~k$\Omega$) \\
+Alimentación & 2 celdas 18650 en serie (7,4~V) y regulador L7805CV para el ESP32 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{conexiones.pdf}
+  \caption{Esquema de conexiones del carrito.}
+\end{figure}
+
+Con la cámara, los motores y el sensor se usan todos los pines libres de la placa. Eso obligó a compartir: el TRIG del ultrasónico está en el pin del flash (por eso el flash parpadea) y el ECHO está en GPIO12, que es un pin de arranque y dio problemas (sección~\ref{sec:problemas}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{soporte.png}
+  \caption{Soporte frontal diseñado en FreeCAD para que la cámara y el sensor miren al frente (modelo; pendiente de imprimir al cierre del diseño).}
+\end{figure}
+
+\subsection{Firmware: frenar es responsabilidad del robot}
+
+La regla de diseño fue que la seguridad no puede depender de la red. Si el WiFi se cae, ya no hay forma de mandarle un ALTO al carrito; tiene que frenar por su cuenta. El firmware tiene cuatro protecciones locales:
+
+\begin{enumerate}
+  \item \textbf{Watchdog de 500~ms}: si no llega ninguna orden, frena. Por eso el AG repite la orden 5 veces por segundo.
+  \item \textbf{Freno por distancia}: con algo a menos de 20~cm no avanza (retroceder y girar sí se permite). Desde 60~cm va bajando la velocidad.
+  \item \textbf{Pérdida del agente}: hace un \emph{ping} al computador cada segundo; con 3 fallos seguidos frena, borra la conexión y la vuelve a crear sola, sin reiniciar.
+  \item \textbf{Código desconocido}: cualquier orden que no existe se toma como ALTO.
+\end{enumerate}
+
+\subsection{Concurrencia en el ESP32}
+
+El \emph{ping} al computador bloquea el ciclo principal hasta 250~ms. Si el fin de un giro se midiera en ese ciclo, un giro de 250~ms podría durar el doble. Por eso el tiempo de cada paso y la rampa de los motores van en un \textbf{temporizador aparte} que corre cada 10~ms. Como ahora dos tareas tocan los motores, un \emph{mutex} evita que lo hagan a la vez.
+
+\par\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=C++, caption={Recepción de una orden y temporizador de los motores (\texttt{esp32-carrito/src/main.cpp}, resumido).}]
+void cmd_CBK(const void *msg_in) {              // tarea principal: llega una orden
+  uint8_t b = ((const std_msgs__msg__UInt8 *)msg_in)->data;
+  ultima_orden = millis();                      // alimenta el watchdog
+  if ((b >> 3) && b == anterior) return;        // el mismo paso repetido no se reinicia
+  anterior = b;
+  xSemaphoreTake(mutex_motores, portMAX_DELAY);
+  fin_pulso = (b >> 3) ? max<uint32_t>(1, millis() + (b >> 3) * 50) : 0;
+  aplicar_sin_mutex(b & 7);
+  xSemaphoreGive(mutex_motores);
+}
+
+void tic_motores(void *) {                      // temporizador: cada 10 ms
+  if (xSemaphoreTake(mutex_motores, 0) != pdTRUE) return;  // ocupado: al siguiente
+  if (fin_pulso && (int32_t)(millis() - fin_pulso) >= 0) { // se acabó el paso
+    fin_pulso = 0;
+    aplicar_sin_mutex(0);
+  }
+  /* ...rampa de aceleración... */
+  xSemaphoreGive(mutex_motores);
+}
+\end{lstlisting}
+\end{minipage}\par
+
+El temporizador \emph{no espera} el candado: si está ocupado, lo intenta 10~ms después. Así nunca se queda trabado.
+
+% ===============================================================
+\clearpage
+\section{El agente central (AG)}
+
+\subsection{De una frase a un movimiento}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.92\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.6cm]
+  \node (a) [inicio] {Frase del usuario};
+  \node (b) [proceso, below=of a] {El LLM la convierte en JSON (tipo, acción, objetivo...)};
+  \node (c) [decision, below=of b] {¿JSON válido y en la lista?};
+  \node (alto) [inicio, right=2.2cm of c] {ALTO};
+  \node (d) [decision, below=0.9cm of c] {¿Qué tipo?};
+  \node (m2) [proceso, text width=3.0cm, below=1.3cm of d] {\textbf{MISION}\\ activar un piloto};
+  \node (m1) [proceso, text width=3.0cm, left=0.5cm of m2] {\textbf{MOVER}\\ acción por 0,2 a 3~s};
+  \node (m3) [proceso, text width=3.0cm, right=0.5cm of m2] {\textbf{DESCRIBIR}\\ preguntar al VLM};
+  \node (m4) [proceso, text width=3.0cm, right=0.5cm of m3] {\textbf{NINGUNA}\\ no cambia nada};
+  \node (arb) [proceso, below=0.9cm of m2] {\textbf{Árbitro}: cada 200~ms elige qué publicar};
+  \node (pub) [inicio, below=of arb] {\texttt{/car/command}};
+  \node (txt) [inicio, below=2.4cm of m3] {Texto en la página};
+  \draw [flecha] (a) -- (b); \draw [flecha] (b) -- (c);
+  \draw [flecha] (c) -- node[above, font=\small]{no} (alto);
+  \draw [flecha] (c) -- node[right, font=\small]{sí} (d);
+  \draw [flecha] (d) -- (m2); \draw [flecha] (d) -| (m1); \draw [flecha] (d) -| (m3); \draw [flecha] (d) -| (m4);
+  \draw [flecha] (d.north east) -- node[below right, font=\small]{ALTO} (alto);
+  \draw [flecha] (m1) |- (arb); \draw [flecha] (m2) -- (arb); \draw [flecha] (m3) -- (txt);
+  \draw [flecha] (arb) -- (pub);
+\end{tikzpicture}}
+\caption{Cómo una frase termina en un movimiento.}
+\label{fig:flujo-orden}
+\end{figure}
+
+\textbf{Explicación.} El LLM nunca mueve el carrito. Solo escoge entre una lista cerrada de intenciones, y esa respuesta se valida en Python antes de usarla: si el JSON está mal, si la acción no existe, o si Groq no contesta, el resultado es ALTO. Los segundos se recortan a un máximo de 3, y el nombre de un objeto solo puede tener letras y espacios, para que nadie meta instrucciones al modelo de visión por ahí.
+
+\subsection{El árbitro}
+
+Varios programas pueden querer mover el carrito a la vez: la persona con las flechas, el LLM y los tres pilotos. Si todos publicaran en \texttt{/car/command}, el carrito recibiría órdenes contradictorias. La solución es que cada piloto publique solo una \emph{propuesta} en su propio tópico, y el AG decida cuál pasa:
+
+\par\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Python, caption={El árbitro (\texttt{carrito\_ag/ag.py}). Todo lo que no sea válido y reciente es ALTO.}]
+def orden_arbitrada(modo, ahora, hasta, accion, propuesta):
+    if modo == 'MOVER':
+        return ACCIONES.index(accion) if ahora < hasta else 0
+    if (modo == 'MISION' and propuesta and ahora - propuesta[1] < SILENCIO_S
+            and propuesta[0] & 7 < len(CODIGOS)):
+        return propuesta[0]     # piloto activo, con propuesta de hace menos de 0,5 s
+    return 0                    # ALTO
+\end{lstlisting}
+\end{minipage}\par
+
+\subsection{Concurrencia en el agente}
+
+El AG hace varias cosas al mismo tiempo, y lo lento no puede frenar a lo urgente:
+
+\begin{table}[H]
+\centering
+\caption{Hilos del AG.}
+\small
+\begin{tabularx}{\linewidth}{lXX}
+\toprule
+Hilo & Qué hace & Por qué aparte \\
+\midrule
+Ejecutor multihilo de ROS & Árbitro a 5~Hz, sensores e imagen & Es lo urgente: si se atrasa 500~ms el carrito frena \\
+Servidor web (uvicorn) & Atiende GraphQL & Las peticiones llegan cuando quieren \\
+Cola del LLM (1 hilo) & Espera la respuesta del servicio de lenguaje & Puede tardar hasta 20~s \\
+Cola de MongoDB (1 hilo) & Guarda el historial & Si Mongo se cae, el robot sigue \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+El modo, la misión y la orden actual son compartidos, así que se leen y cambian dentro de un candado (\texttt{threading.Lock}). Las colas tienen un solo hilo a propósito: así las órdenes se procesan en el orden en que llegaron.
+
+\subsection{Seguridad de la API}
+
+La API mueve un objeto físico y no tiene usuarios ni claves, así que se protege de otra forma: escucha solo en el propio computador y rechaza peticiones con un \texttt{Host} u \texttt{Origin} desconocido. Lo segundo hace falta porque cualquier página web abierta en el navegador puede intentar hacer peticiones a \texttt{localhost}. Al agregar el gateway ese filtro se saltaba (el gateway llamaba a los subgrafos sin \texttt{Origin}), y por eso hubo que ponerlo también ahí.
+
+% ===============================================================
+\clearpage
+\section{Percepción y pilotos}
+
+\subsection{Tres formas de manejar}
+
+Una misión la puede manejar cualquiera de tres pilotos, que se eligen desde la página:
+
+\begin{table}[H]
+\centering
+\caption{Los tres pilotos.}
+\small
+\begin{tabularx}{\linewidth}{lXXl}
+\toprule
+Piloto & Quién ve & Quién decide el movimiento & Modelo \\
+\midrule
+\textbf{Regla} & Detector de color, marcador ArUco o localizador (VLM) & Reglas escritas en Python & opcional \\
+\textbf{VLM} (híbrido) & VLM y detector de color & El VLM elige la intención y un programa la ejecuta & sí \\
+\textbf{VLA} & VLM & El VLM elige directamente la acción & sí \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Lugares de la casa} (baño, dormitorio, sala): se marcan con un color o con un marcador ArUco. El color se puede calibrar en el sitio con un botón, porque cambia mucho con la luz: la misma caneca verde pasó de un tono de 80 a uno de 55 (escala de OpenCV) al iluminarla con linterna.
+  \item \textbf{Cualquier otro objeto}: lo ubica el VLM, que devuelve un recuadro alrededor de él. El LLM lo traduce antes a inglés simple, porque el modelo no conoce regionalismos: no entiende ``caneca'', pero sí \emph{trash can}. En estas misiones elegir ``VLM'' equivale a ``regla'', para que dos programas no compitan por la tarjeta gráfica.
+\end{itemize}
+
+\subsection{Buscar un objeto: mirar, dar un paso y volver a mirar}
+
+La primera versión seguía el objeto en el video mientras avanzaba, pero la imagen llega con retraso por el WiFi y el carrito se pasaba. La versión final no se mueve mientras mira (Figura~\ref{fig:flujo-busqueda}).
+
+\begin{figure}[H]
+\centering
+\resizebox{0.95\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.7cm]
+  \node (a) [inicio] {Quieto 1,2 s};
+  \node (b) [proceso, below=of a] {Preguntarle al VLM dónde está el objeto ($\approx$4~s)};
+  \node (c) [decision, below=of b] {¿Lo ve?};
+  \node (no) [proceso, text width=3.4cm, right=1.6cm of c] {Girar 0,25~s hacia donde se vio por última vez};
+  \node (d) [decision, below=0.9cm of c] {¿Llena la imagen?};
+  \node (fin) [inicio, fill=green!20, left=1.8cm of d] {\textbf{LLEGUÉ}};
+  \node (e) [decision, below=0.9cm of d] {¿Está al frente?};
+  \node (lado) [proceso, text width=3.4cm, right=1.6cm of e] {Girar 0,15~s hacia él};
+  \node (g) [decision, below=0.9cm of e] {¿Cerca y ultrasónico $\leq 30$~cm?};
+  \node (h) [proceso, below=0.9cm of g] {Avanzar 0,8~s (0,4~s si está cerca)};
+  \draw [flecha] (a) -- (b); \draw [flecha] (b) -- (c);
+  \draw [flecha] (c) -- node[above, font=\small]{no} (no);
+  \draw [flecha] (c) -- node[right, font=\small]{sí} (d);
+  \draw [flecha] (d) -- node[above, font=\small]{sí} (fin);
+  \draw [flecha] (d) -- node[right, font=\small]{no} (e);
+  \draw [flecha] (e) -- node[above, font=\small]{no} (lado);
+  \draw [flecha] (e) -- node[right, font=\small]{sí} (g);
+  \draw [flecha] (g.west) -| node[pos=0.25, above, font=\small]{sí} (fin.south);
+  \draw [flecha] (g) -- node[right, font=\small]{no} (h);
+  \draw [thick] (no.east) -- ++(0.9,0) coordinate (q);
+  \draw [flecha] (h.east) -| (q) |- (a.east);
+  \draw [thick] (lado.east) -- (lado.east -| q);
+\end{tikzpicture}}
+\caption{Cómo busca un objeto (\texttt{carrito\_vlm/localizador.py}), simplificado.}
+\label{fig:flujo-busqueda}
+\end{figure}
+
+\textbf{Cuándo decide que llegó.} Hay dos formas:
+\begin{itemize}
+  \item \textbf{Por la imagen}: el recuadro ocupa al menos el 28~\% del ancho si el objeto es bajo, o el 50~\% si es alto. Son dos límites porque una bolsa grande ya ocupa el 36~\% desde un metro.
+  \item \textbf{Por el ultrasónico}: 30~cm o menos, pero \emph{solo} si el VLM acababa de ver el objeto al frente y el carrito no ha girado desde entonces. Sin esa condición, cualquier mueble contaba como llegada.
+\end{itemize}
+
+% ===============================================================
+\clearpage
+\section{Simulación}
+
+Para no depender del carrito real, hice una sala de 5$\times$4~m en Gazebo con muebles y una pelota roja. Un programa (\texttt{puente.py}) imita al ESP32: los mismos tópicos, el mismo watchdog y el mismo freno a 20~cm. Los demás servicios \textbf{no saben} si hablan con la simulación o con el carrito real, y esa fue la decisión que más tiempo ahorró: casi todo se probó en simulación antes de que el carrito estuviera armado.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{mosaico.jpg}
+  \caption{Los seis casos con que se comparó a los modelos de visión: lo que ve la cámara simulada.}
+  \label{fig:mosaico}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.72\linewidth]{front.png}
+  \caption{Página de control en la simulación (versión del 30 de noviembre). Abajo a la izquierda, las decisiones del modelo con su razón y su latencia; a la derecha, el historial de MongoDB.}
+  \label{fig:front}
+\end{figure}
+
+% ===============================================================
+\clearpage
+\section{Resultados}
+
+\subsection{Elección del modelo de visión}
+
+Comparé cuatro modelos que se pueden correr en la tarjeta gráfica del computador (RTX~3050 de 4~GB), con 12 fotos: dos de cada caso de la Figura~\ref{fig:mosaico}.
+
+\begin{table}[H]
+\centering
+\caption{Aciertos por modelo (12 fotos). La latencia es piloto / híbrido.}
+\begin{tabular}{lcccc}
+\toprule
+Modelo & \makecell{Piloto\\ (acción)} & \makecell{Híbrido\\ (intención)} & Latencia (s) & En GPU \\
+\midrule
+\textbf{qwen3-vl:4b-instruct} & \textbf{9/12} & \textbf{11/12} & 4,7 / 5,6 & $\approx$70~\% \\
+gemma3:4b & 4/12 & 2/12 & 4,6 / 5,0 & $\approx$67~\% \\
+qwen2.5vl:3b & 4/12 & 3/12 & 4,4 / 5,6 & 60~\% \\
+qwen3-vl:2b-instruct & 3/12 & 3/12 & 1,7 / 2,1 & 100~\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Los modelos de 2 y 3 mil millones de parámetros no distinguen la izquierda de la derecha. El de 4 sí, pero no cabe entero en la tarjeta, y por eso tarda unos 5~s. Un resultado curioso: pedirle que explicara su decisión en pocas palabras \emph{empeoró} los aciertos, de 9 a 5. El modelo decide mejor si escribe antes de elegir.
+
+\subsection{Comparación de los pilotos (simulación)}
+
+\begin{table}[H]
+\centering
+\caption{Intentos en que el carrito llegó a la pelota (máximo 90~s). Entre paréntesis, el tiempo mediano. Evaluación del 19 de noviembre.}
+\label{tab:pilotos}
+\begin{tabular}{lccc}
+\toprule
+Escenario & Regla & VLA & VLM híbrido \\
+\midrule
+Pelota a la vista & 3/3 (7 s) & 2/2 (64 s) & 1/2 (16 s) \\
+Pelota fuera de la vista & 3/3 (19 s) & 0/2 & 0/2 \\
+Detrás del mueble de TV & 3/3 (17 s) & 0/2 & 0/2 \\
+Detrás de la mesa & 0/3 & 0/2 & 0/2 \\
+Junto a la pared & 3/3 (5 s) & 0/2 & 0/2 \\
+\midrule
+\textbf{Total} & \textbf{12/15} & \textbf{2/10} & \textbf{1/10} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Qué se ve en la tabla.} La regla gana con claridad y es mucho más rápida. Los pilotos con modelo fallan sobre todo cuando no ven el objetivo: el VLA giraba a un lado y al otro sin avanzar, y el híbrido se quedaba quieto. Con dos intentos por caso, la diferencia entre VLA y VLM no significa nada, pero la ventaja de la regla sí. Por eso la regla quedó como piloto por defecto.
+
+\subsection{Pruebas de órdenes completas (simulación)}
+
+El 4 de diciembre probé el sistema entero con órdenes de dificultad creciente, enviadas por el gateway.
+
+\begin{table}[H]
+\centering
+\caption{Pruebas de órdenes completas en simulación.}
+\small
+\begin{tabularx}{\linewidth}{Xlp{6.6cm}}
+\toprule
+Orden & Piloto & Resultado \\
+\midrule
+``¿Qué ves?'' & VLM & Bien: describe el cilindro verde y el mueble (18,7~s, con el modelo aún sin cargar) \\
+``avanza dos segundos'' & --- & Bien: el LLM tardó 1,25~s; avanzó 0,49~m y paró solo \\
+``acércate a la pelota roja'' & Regla & Bien, en 27~s (falló antes por una mala calibración de color) \\
+``estoy cansado, quiero ir a dormir'' & Regla & Bien: dedujo ``dormitorio'' y llegó en 18~s \\
+``quiero cepillarme los dientes'' & Regla & Bien: dedujo ``baño'' y llegó en 27~s \\
+``quiero cepillarme los dientes'' & VLA & Mal: en 7~min avanzó 1~m; decía ver cosas que no estaban \\
+``llévame a la sala'' & VLA & Bien tras corregir el \emph{prompt}: paró a 23~cm \\
+``acércate al televisor'' & Regla & A medias: lo encontró, pero paró a 1,3~m y tardó 5~min \\
+``para ya!'' & --- & Bien tras corregir el \emph{prompt} (antes no detenía la misión) \\
+``hazme un café con leche'' & --- & Bien: no es una orden, no hace nada \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Pruebas en el piso real}
+
+El 10 de diciembre probé la búsqueda de objetos con el carrito real, siempre con el piloto ``regla''.
+
+\begin{table}[H]
+\centering
+\caption{Todas las misiones de objeto en el piso (10 de diciembre).}
+\label{tab:piso}
+\small
+\begin{tabularx}{\linewidth}{llX}
+\toprule
+Versión & Objeto & Resultado \\
+\midrule
+Inicial & Bolsa morada & Mal: creyó llegar a los 72~s, frente a una silla \\
+Inicial & Bolsa morada & Mal: 95~s girando; pasó frente a la bolsa sin verla \\
+Intermedia & Bolsa morada & Mal: la vio en el borde, giró de más y la perdió \\
+Intermedia & Bolsa morada & No cuenta: la cancelé con la bolsa ya a la vista \\
+Intermedia & Bolsa morada & Mal: avanzó, la perdió y creyó llegar frente a un mueble \\
+\midrule
+\textbf{Final} & Bolsa morada ($\approx$1~m) & \textbf{Bien: 58~s} \\
+Final & Taburete & No cuenta: el LLM entendió ``butaca''; se volvió a pedir \\
+\textbf{Final} & Taburete de madera & \textbf{Bien: 62~s} \\
+\textbf{Final} & Bolsa morada & \textbf{Bien: 75~s} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.45\linewidth]{llegada_bolsa.jpg}
+  \caption{Lo que veía el carrito al llegar a la bolsa morada: ocupa el 77~\% del ancho de la imagen.}
+\end{figure}
+
+Ninguno de los cambios entre la versión inicial y la final tocó el modelo: fueron esperas, tiempos y condiciones de llegada. El sistema distribuido era el problema, no la inteligencia artificial.
+
+\subsection{Tiempos y seguridad}
+
+\begin{table}[H]
+\centering
+\caption{Mediciones en el carrito real.}
+\small
+\begin{tabularx}{\linewidth}{Xl}
+\toprule
+Medición & Valor \\
+\midrule
+Frenado al caerse el agente micro-ROS en plena marcha & $\leq 0{,}46$~s \\
+Frenado al matar el proceso del AG (\texttt{docker kill}) & $\leq 0{,}22$~s \\
+Detección de agente caído / reconexión al volver & $\approx$2~s / $\approx$1~s \\
+Video de la cámara: antes / después de optimizar & 2,5 / 15,3 fps \\
+Tamaño de cada imagen: antes / después & 10,7 / $\approx$4~KB \\
+Interpretar una frase con el LLM & 1--4~s (10 de 10 frases bien) \\
+Ubicar un objeto con el VLM & $\approx$4~s \\
+Pruebas automáticas (pytest) & 45 de 45 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+El salto de la cámara salió de dos cambios: usar el compresor JPEG que ya trae el sensor, en vez de comprimir en el ESP32, y mantener \textbf{una sola conexión abierta} en lugar de abrir una por foto. Abrir la conexión costaba más de 130~ms cada vez.
+
+% ===============================================================
+\clearpage
+\section{Problemas encontrados y soluciones}
+\label{sec:problemas}
+
+\begin{table}[H]
+\centering
+\caption{Los problemas que más enseñaron.}
+\footnotesize
+\begin{tabularx}{\linewidth}{>{\raggedright}p{3.2cm}>{\raggedright}X>{\raggedright\arraybackslash}X}
+\toprule
+Problema & Causa & Solución \\
+\midrule
+Giros de duración distinta cada vez & Tres temporizadores de 200~ms en cadena, y el ALTO llegaba tarde por WiFi & La orden lleva su duración y el ESP32 la mide \\
+Pasaba frente al objeto sin verlo & Le preguntaba al VLM con la imagen a mitad del giro & Esperar 1,2~s quieto antes de mirar \\
+Se pasaba al acercarse & Seguía un video que llega con retraso & Pasos cortos: mirar, moverse, mirar \\
+Decía ``llegué'' frente a un mueble & El ultrasónico no sabe qué está midiendo & Solo cuenta si el VLM acababa de ver el objeto al frente \\
+El LLM no respondía con el celular como red & La red anunciaba IPv6 sin salida y se perdían 10~s por dirección & Preferir IPv4 (\texttt{gai.conf}) \\
+El ESP32 no volvía tras actualizarlo por WiFi & ECHO está en GPIO12; si está en alto al reiniciar, la placa no arranca & Reiniciar solo cuando ECHO está en bajo \\
+El carrito se reiniciaba al andar & La fuente tenía bajo el límite de corriente & Subirlo; \texttt{/estado} ahora dice por qué se reinició \\
+Se reconectaba cada 40~s sin motivo & El \emph{ping} esperaba 100~ms y la red tiene picos de 200 a 600 & Esperar 250~ms y exigir 3 fallos \\
+Los nodos no recibían la distancia & Unos pedían entrega \emph{reliable} y el ESP32 publica \emph{best effort} & La misma calidad de servicio en ambos lados \\
+Una página cualquiera podía mover el carrito & El gateway llamaba a los subgrafos sin \texttt{Origin} y se saltaba el filtro & Filtrar \texttt{Origin} también en el gateway \\
+La cámara salía negra en el piso & El límite de ganancia del OV3660 se escribe como valor crudo, no con la constante & Escribir el valor del registro (1023) \\
+Un modelo lento bloqueaba al siguiente & Si una consulta vence, Ollama la sigue procesando & Tiempo de espera de 20~s y un solo modelo a la vez \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Limitaciones}
+
+\begin{itemize}
+  \item \textbf{El VLA no se probó en el piso.} Todas las misiones reales usaron la regla (que en objetos libres se apoya en el VLM para ver).
+  \item \textbf{Pocas pruebas reales.} Tres llegadas buenas muestran que funciona, pero no alcanzan para dar un porcentaje de éxito. Fueron dos objetos, en un mismo sitio y con el objeto cerca.
+  \item \textbf{Es lento}: unos 6~s por paso, casi todos esperando al modelo.
+  \item \textbf{El ultrasónico ve mal las telas}: marcó 40~cm con la bolsa pegada. No se puede confiar en el freno automático con objetos blandos.
+  \item \textbf{No rodea obstáculos grandes}: si algo tapa el objetivo desde el principio, la regla no lo encuentra.
+  \item \textbf{Depende del WiFi y de internet}: el LLM está en la nube. Sin internet, las frases dan ALTO, aunque los botones siguen funcionando.
+  \item \textbf{Canales sin autenticación}: la foto y el estado del ESP32, y el agente micro-ROS, quedan abiertos a quien esté en la misma red. Para usarlo fuera de clase habría que cerrarlos.
+  \item \textbf{Un reinicio sin resolver}: una vez el ESP32 se reinició por \emph{watchdog} mientras giraba. Se sospecha del ruido eléctrico de los motores, pero no se confirmó.
+\end{itemize}
+
+% ===============================================================
+\clearpage
+\section{Conclusiones}
+
+\begin{enumerate}
+  \item \textbf{Separar lo rápido de lo lento} fue la decisión más importante. Los modelos tardan segundos y el carrito tiene que frenar en milisegundos; funciona porque los modelos solo proponen, el AG arbitra 5 veces por segundo y el ESP32 frena por su cuenta.
+  \item \textbf{La seguridad tiene que estar en el robot, no en la red.} Al tumbar a propósito el agente micro-ROS y el AG con el carrito en marcha, frenó siempre en menos de medio segundo, sin que nadie le dijera.
+  \item \textbf{Un solo dueño por recurso.} Que solo el AG publique en \texttt{/car/command} eliminó las órdenes contradictorias. Es la misma idea de un \emph{mutex}, aplicada entre programas.
+  \item \textbf{La misma interfaz para la simulación y el robot} permitió desarrollar casi todo sin el carrito armado. Aun así, en el piso aparecieron fallas que la simulación no mostraba, casi todas de tiempo: retrasos del WiFi, del video y de los temporizadores.
+  \item \textbf{Un modelo más inteligente no siempre maneja mejor.} Una regla sencilla llegó 12 de 15 veces y el VLA 2 de 10. Lo que mejor funcionó fue combinarlos: el modelo dice dónde está el objeto y la regla se encarga de moverse.
+  \item \textbf{Los problemas más difíciles fueron de sistemas distribuidos}, no de inteligencia artificial: calidades de servicio que no coincidían, IPv6 sin salida, temporizadores encadenados, reconexiones. Las pruebas en el piso pasaron de fallar a funcionar sin cambiar el modelo.
+  \item Como mejora, probaría el VLA en el piso, un modelo más rápido para buscar, y una forma de rodear obstáculos. También haría muchas más pruebas para poder dar un porcentaje de éxito.
+\end{enumerate}
+
+% ===============================================================
+\section{Cómo ejecutarlo}
+
+Se necesita Docker con una tarjeta NVIDIA, la imagen base de ROS~2 y Gazebo que usa \texttt{sim-carrito/Dockerfile}, y una clave de Groq en \texttt{sim-carrito/.env}. Las claves no están en el repositorio.
+
+\begin{lstlisting}[language=bash]
+cd sim-carrito
+./sim.sh       # simulación en Gazebo
+./real.sh      # carrito real: el PC y el ESP32 en la misma red
+# página de control:  http://localhost:8081
+
+cd ../esp32-carrito
+pio run -e esp32cam -t upload    # firmware por USB
+pio run -e ota -t upload         # firmware por WiFi
+\end{lstlisting}
+
+Con el carrito real hay que esperar unos 10~s antes de la primera orden, mientras los nodos se descubren. El detalle está en el \texttt{README.md} del repositorio: \url{https://github.com/FoxyYTs/Robot-PROG-DIST-PAR}.
+
+% ===============================================================
+\clearpage
+\section{Bitácora de uso de IA}
+
+Usé Claude Code como asistente de programación durante el proyecto. Esta tabla resume las consultas principales.
+
+\begin{table}[H]
+\centering
+\caption{Bitácora de uso de IA.}
+\scriptsize
+\begin{tabularx}{\linewidth}{>{\raggedright}p{0.9cm}>{\raggedright}p{1.5cm}>{\raggedright}X>{\raggedright}X>{\raggedright}p{2.2cm}>{\raggedright\arraybackslash}X}
+\toprule
+Fecha & Parte & Consulta (resumen) & ¿Qué se obtuvo? & ¿Funcionó? & ¿Qué decidí o qué cambió? \\
+\midrule
+19/11 & Simulación & Simular el carrito mientras se arma el real & Sala en Gazebo, \path{puente.py} y piloto por regla & Sí, con fallas al esquivar & Debía usar los mismos tópicos que el ESP32 \\
+19/11 & Visión & Poner un VLM local a manejar el carrito & Pilotos VLM y VLA, y comparación de 4 modelos & No: 2/10 y 1/10 & La regla quedó como piloto por defecto \\
+26/11 & Robot real & Conectar el carrito real con los mismos nodos & Cámara por HTTP y nodo \path{camara_esp32} & Sí & Se cambió el HC-SR04, que estaba dañado \\
+30/11 & AG & Plan e implementación del agente según el diagrama del docente & AG, API GraphQL, MongoDB y página en Vue & Sí & Elegí hacer órdenes libres y también misiones de casa; Python para GraphQL y Vue para la página \\
+30/11 & Cámara & Subir los cuadros por segundo y ver mejor con poca luz & JPEG por hardware, video MJPEG y ajuste de ganancia & Sí: de 2,5 a 15,3 fps & Descarté el realce de contraste (CLAHE): se veía peor \\
+01/12 & Gateway & Un solo punto de entrada para LLM, VLM y robot & Gateway federado con tres subgrafos & Sí & --- \\
+01/12 & Objetos & Acercarse a cualquier objeto & Evaluación de YOLO y localizador con VLM & A medias & Escogí VLM más seguimiento; YOLO casi no reconocía nada con esta cámara \\
+04/12 & Pruebas & Probar el sistema completo en simulación & Batería de 8 casos & 2 fallas corregidas & Quité la calibración de color mala \\
+10/12 & Piso & Los giros salen unas veces bruscos y otras suaves, y no encuentra la bolsa & Diagnóstico y tres arreglos: mirar quieto, pasos medidos en el ESP32 y llegada confirmada & Sí: 58, 62 y 75~s & Aprobé los tres arreglos y probé además con un taburete \\
+10/12 & Informe & Redactar este informe en LaTeX & Este documento & No aplica & Pendiente de mi revisión \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}

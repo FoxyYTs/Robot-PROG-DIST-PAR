@@ -1,3 +1,4 @@
+# © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
 # Cámara del carrito real: lee el stream MJPEG del ESP32 (GET :81/stream) y publica /car/image_raw,
 # el mismo tópico que da Gazebo, para que detector y pilotos no noten la diferencia.
 # modo:=capture vuelve al pedido de a una foto (GET /capture) a 'hz' por segundo.
