@@ -45,7 +45,8 @@ def orden_arbitrada(modo, ahora, hasta, accion, propuesta):
     """Código a publicar. propuesta = (código, instante) del piloto activo, o None."""
     if modo == 'MOVER':
         return ACCIONES.index(accion) if ahora < hasta else 0
-    if modo == 'MISION' and propuesta and ahora - propuesta[1] < SILENCIO_S and 0 <= propuesta[0] < len(CODIGOS):
+    # Byte de la propuesta: 3 bits bajos = código, 5 altos = duración del pulso (×50 ms) que mide el ESP32; pasa tal cual
+    if modo == 'MISION' and propuesta and ahora - propuesta[1] < SILENCIO_S and propuesta[0] & 7 < len(CODIGOS):
         return propuesta[0]
     return 0
 
@@ -223,7 +224,10 @@ class Agente(Node):
         self.registro.guardar('decision', dec)
 
     def propuesta_cbk(self, nombre, codigo):
+        antes = self.propuestas.get(nombre)
         self.propuestas[nombre] = (codigo, time.monotonic())
+        if antes and antes[0] != codigo:
+            self.arbitrar()  # sin esperar el tick: un giro de 0,25 s salía de 0,2 o de 0,4
 
     def distancia_cbk(self, msg):
         self.distancia_cm = round(msg.range * 100) if math.isfinite(msg.range) else None
@@ -238,9 +242,9 @@ class Agente(Node):
                 self.modo, self.accion = 'ALTO', 'ALTO'
             propuesta = self.propuestas.get(self.mision['estrategia']) if self.mision else None
             codigo = orden_arbitrada(self.modo, time.monotonic(), self.hasta, self.accion, propuesta)
-            if codigo != self.codigo:
-                self.get_logger().info(f'{CODIGOS[codigo]} ({codigo} = {binario(codigo)})')
-                self.codigo = codigo
+            if codigo & 7 != self.codigo:
+                self.codigo = codigo & 7
+                self.get_logger().info(f'{CODIGOS[self.codigo]} ({self.codigo} = {binario(self.codigo)})')
                 self.pub_estado.publish(String(data=json.dumps(self.estado(), ensure_ascii=False)))
             self.pub_cmd.publish(UInt8(data=codigo))  # dentro del lock: el timer y la API pueden llamar a la vez
 

@@ -45,6 +45,8 @@ class Puente(Node):
         self.actual = 0
         self.ultima_orden = self.get_clock().now()
         self.obstaculo = False
+        self.byte = 0        # última orden recibida, con su duración
+        self.fin_pulso = None
         self.pub_vel = self.create_publisher(Twist, 'cmd_vel', 10)
         self.pub_dist = self.create_publisher(Range, 'car/distancia', 10)
         self.create_subscription(UInt8, 'car/command', self.cmd_cbk, qos_profile_sensor_data)
@@ -59,7 +61,12 @@ class Puente(Node):
 
     def cmd_cbk(self, msg):
         self.ultima_orden = self.get_clock().now()
-        self.aplicar(msg.data)
+        pasos = msg.data >> 3  # igual que el firmware: 5 bits altos = duración × 50 ms, el mismo pulso no se repite
+        if pasos and msg.data == self.byte:
+            return
+        self.byte = msg.data
+        self.fin_pulso = self.ultima_orden.nanoseconds + pasos * 50_000_000 if pasos else None
+        self.aplicar(msg.data & 7)
 
     def scan_cbk(self, msg):
         d = distancia_cm(msg.ranges)
@@ -78,6 +85,9 @@ class Puente(Node):
         self.pub_dist.publish(r)
 
     def loop(self):
+        if self.fin_pulso and self.get_clock().now().nanoseconds >= self.fin_pulso:
+            self.fin_pulso = None
+            self.aplicar(0)
         if self.actual and (self.get_clock().now() - self.ultima_orden).nanoseconds > TIMEOUT_NS:
             self.aplicar(0)
         if self.obstaculo and self.actual in AVANCE:

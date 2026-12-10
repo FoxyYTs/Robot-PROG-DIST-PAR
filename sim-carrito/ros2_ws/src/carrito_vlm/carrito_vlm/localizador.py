@@ -1,18 +1,16 @@
-"""Localizador de cualquier objeto: el VLM lo ubica (caja, ~5 s) y un tracker CSRT lo sigue a la velocidad de la cámara.
+"""Localizador de cualquier objeto: mira (el VLM da la caja, ~4 s), da un paso corto y vuelve a mirar.
 
 Trabaja solo con misiones `objeto:<nombre>` del AG y publica /car/objetivo como el detector de color:
-  z = 2   visible (x de -1 a 1, y = área)       → el seguidor se acerca y llega por el ultrasónico
-          o por el ancho de la caja del VLM (objetos bajos que el ultrasónico no ve, como un multímetro)
-  z = 0   no está a la vista                     → el seguidor gira un paso hacia x (−1 izq · +1 der · 0 sin pista)
-  z = 0.5 esperando la respuesta del VLM         → el seguidor se queda en ALTO
+  z = 2   al frente                  → el seguidor avanza un paso de y segundos
+  z = 0   no se ve o está a un lado  → el seguidor gira y segundos hacia x (−1 izq · +1 der · 0 sin pista)
+  z = 0.5 mirando (espera al VLM)    → el seguidor se queda en ALTO
+No se guía por el video en movimiento: llega con retraso y el carrito se pasaba (10-dic).
 """
 import json
 import re
 import threading
 import time
-from collections import deque
 
-import cv2
 import rclpy
 from cv_bridge import CvBridge
 from geometry_msgs.msg import Point
@@ -23,15 +21,17 @@ from std_msgs.msg import String
 
 from carrito_vlm.vlm import jpeg_b64, ubicar
 
-REVISION_S = 4.0   # con el objeto a la vista, el VLM lo vuelve a ubicar cada tanto (el tracker deriva)
-PASO_GIRO_S = 0.25  # si el VLM no lo ve: girar ~40° (en el piso 1 s ≈ media vuelta) y volver a mirar; más se salta el objeto
-QUIETO_S = 0.4     # tras el giro, dejar que la imagen se asiente antes de preguntar
-# Al llegar el objeto llena la imagen y el VLM ya no lo reconoce (pasó con la caneca a 18 cm): si se vio hace poco
-# y el ultrasónico marca cerca, la misión está cumplida y no se vuelve a buscar hasta alejarse.
-LLEGADA_CM, VISTO_S, ALEJADO_CM = 30, 6.0, 45
-# Objetos bajos: el ultrasónico apunta por encima. Con la caja del VLM más ancha que ANCHO_CERCA se avanza a pasos
-# cortos (ALTO mientras el VLM la vuelve a medir) y con ANCHO_LLEGADA ya está enfrente (~20 cm; multímetro 3-dic: 0,13–0,17 a ~40 cm)
-ANCHO_CERCA, ANCHO_LLEGADA, PASO_CERCA_S = 0.15, 0.28, 0.6
+PASO_GIRO_S = 0.25   # si el VLM no lo ve: girar un paso y volver a mirar; más se salta el objeto
+CENTRAR_X, PASO_CENTRAR_S = 0.4, 0.15  # visto a un lado (|x| mayor que esto): giro corto
+PASO_LEJOS_S, PASO_CERCA_S = 0.8, 0.4  # visto al frente: avanzar
+QUIETO_S = 1.2       # tras cada paso, dejar que el carrito pare y llegue imagen nueva
+MARGEN_S = 0.4       # la orden se sostiene esto de más: el paso lo corta el ESP32, no un ALTO que llegue antes de tiempo
+# Llegada: el ultrasónico solo cuenta si el VLM vio el objeto al frente y desde ahí no se giró (si no, mide un mueble)
+LLEGADA_CM, ALEJADO_CM = 30, 45
+# Objetos bajos: el ultrasónico apunta por encima; con la caja de ANCHO_LLEGADA ya está enfrente (~20 cm; multímetro
+# 3-dic: 0,13–0,17 a ~40 cm). Los altos (una bolsa a 1 m ya ocupa 0,36) hay que acercarlos más.
+# shortcut: alto = la caja empieza por encima de TECHO_BAJO; supone la cámara horizontal, recalibrar si se inclina
+ANCHO_CERCA, ANCHO_LLEGADA, ANCHO_LLEGADA_ALTO, TECHO_BAJO = 0.15, 0.28, 0.50, 0.40
 APARIENCIA_VALIDA = re.compile(r'^[a-z ]{3,60}$')
 
 
@@ -46,9 +46,9 @@ def consulta(objeto, apariencia):
     return f'{objeto} (it looks like a {apariencia})' if apariencia else objeto
 
 
-def caja_a_pixeles(caja, ancho, alto):
-    x1, y1, x2, y2 = caja
-    return int(x1 * ancho), int(y1 * alto), max(int((x2 - x1) * ancho), 2), max(int((y2 - y1) * alto), 2)
+def llego_por_caja(caja):
+    """La caja del VLM (fracciones) ya es tan ancha que el objeto está enfrente."""
+    return caja[2] - caja[0] >= (ANCHO_LLEGADA if caja[1] > TECHO_BAJO else ANCHO_LLEGADA_ALTO)
 
 
 class Localizador(Node):
@@ -60,16 +60,14 @@ class Localizador(Node):
         self.lock = threading.Lock()
         self.objeto = None
         self.apariencia = None
-        self.cerca = False      # la caja del VLM ya es grande: avanzar a pasos cortos
-        self.buffer = deque(maxlen=150)  # (n, frame): ~10 s a 15 fps, para poner al día el tracker
-        self.n = 0
-        self.tracker = None
-        self.ultima_ubicacion = 0.0
-        self.girar_hasta = 0.0
-        self.visto = 0.0        # cuándo se vio por última vez (tracker o VLM)
+        self.frame = None
+        self.paso = Point(z=0.5)  # lo que se publica hasta paso_hasta
+        self.paso_hasta = 0.0
+        self.mirar_desde = 0.0
+        self.al_frente = False   # el VLM lo vio centrado y cerca, y desde entonces no se ha girado
         self.llegado = False
         self.distancia_cm = 999.0
-        self.ultimo_x = None  # dónde se vio por última vez: la búsqueda gira hacia ese lado
+        self.ultimo_x = None     # de qué lado se vio por última vez: la búsqueda gira hacia ahí
         self.pub = self.create_publisher(Point, 'car/objetivo', 10)
         self.pub_decision = self.create_publisher(String, 'car/decision', 10)
         self.create_subscription(String, 'ag/mision', self.mision_cbk, 10)
@@ -89,8 +87,8 @@ class Localizador(Node):
         if objeto != self.objeto:
             self.get_logger().info(f'Buscando objeto: {objeto}' if objeto else 'Sin objeto que buscar')
             with self.lock:
-                self.objeto, self.tracker, self.ultima_ubicacion = objeto, None, 0.0
-                self.llegado, self.visto, self.ultimo_x, self.cerca = False, 0.0, None, False
+                self.objeto, self.paso_hasta, self.mirar_desde = objeto, 0.0, 0.0
+                self.llegado, self.al_frente, self.ultimo_x = False, False, None
 
     def distancia_cbk(self, msg):
         self.distancia_cm = msg.range * 100 if msg.range == msg.range and msg.range < 10 else 999.0  # inf/NaN = lejos
@@ -98,86 +96,72 @@ class Localizador(Node):
             self.llegado = False  # se alejó (o lo movieron): volver a buscar
 
     def imagen_cbk(self, msg):
-        frame = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
-        self.n += 1
-        self.buffer.append((self.n, frame))
-        if not self.objeto:
-            return
-        p = Point()
+        self.frame = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
+        if self.objeto:
+            with self.lock:
+                en_paso = not self.llegado and time.monotonic() < self.paso_hasta
+                self.pub.publish(self.paso if en_paso else Point(z=0.5))
+
+    def dar_paso(self, objeto, x, z, segundos):
         with self.lock:
-            if not self.llegado and self.distancia_cm <= LLEGADA_CM and time.monotonic() - self.visto < VISTO_S:
-                self.llegado, self.tracker = 'ultrasonico', None
-                self.decision('LLEGUE', f'{self.objeto} a {self.distancia_cm:.0f} cm', 0.0, True)
-            if self.llegado:
-                # ultrasónico: visible y centrado, el seguidor queda en ALTO por la distancia; caja: ALTO directo
-                p.x, p.z = 0.0, (2.0 if self.llegado == 'ultrasonico' else 0.5)
-                self.pub.publish(p)
+            if objeto != self.objeto:
+                return  # la misión cambió o se canceló
+            self.paso = Point(x=x, y=segundos, z=z)
+            ahora = time.monotonic()
+            self.paso_hasta, self.mirar_desde = ahora + segundos + MARGEN_S, ahora + segundos + QUIETO_S
+            self.pub.publish(self.paso)
+        time.sleep(segundos + MARGEN_S)
+        with self.lock:
+            self.pub.publish(Point(z=0.5))
+
+    def girar(self, objeto, segundos):
+        x = 0.0 if self.ultimo_x is None else 1.0 if self.ultimo_x > 0 else -1.0
+        self.dar_paso(objeto, x, 0.0, segundos)
+
+    def llegar(self, objeto, como, razon, segundos):
+        with self.lock:
+            if objeto != self.objeto:
                 return
-            if self.tracker is not None and self.cerca and time.monotonic() - self.ultima_ubicacion > PASO_CERCA_S:
-                p.z = 0.5  # cerca: quieto hasta que el VLM mida otra vez la caja
-                self.pub.publish(p)
-                return
-            if self.tracker is not None:
-                ok, (x, y, w, h) = self.tracker.update(frame)
-                if ok and w > 0 and h > 0:
-                    alto, ancho = frame.shape[:2]
-                    p.x = (x + w / 2) / ancho * 2 - 1
-                    p.y = w * h / (ancho * alto)
-                    p.z = 2.0  # la caja del tracker no crece al acercarse: la llegada la decide el ultrasónico
-                    self.visto, self.ultimo_x = time.monotonic(), p.x
-                else:
-                    self.tracker = None  # perdido: que el VLM lo busque otra vez
-                    p.z = 0.5
-            else:
-                p.z = 0.0 if time.monotonic() < self.girar_hasta else 0.5
-                if p.z == 0.0 and self.ultimo_x is not None:
-                    p.x = 1.0 if self.ultimo_x > 0 else -1.0  # buscar hacia donde se perdió
-        self.pub.publish(p)
+            self.llegado = como
+        self.decision('LLEGUE', razon, segundos, True)
 
     def ciclo(self):
         while rclpy.ok():
-            objeto = self.objeto
-            if not objeto or self.llegado or not self.buffer or time.monotonic() < self.girar_hasta + QUIETO_S or (
-                    self.tracker is not None and time.monotonic() - self.ultima_ubicacion < (PASO_CERCA_S if self.cerca else REVISION_S)):
+            objeto, frame = self.objeto, self.frame
+            if not objeto or self.llegado or frame is None or time.monotonic() < self.mirar_desde:
                 time.sleep(0.1)
                 continue
-            n0, frame = self.buffer[-1]
             caja, segundos = ubicar(self.get_parameter('modelo').value, consulta(objeto, self.apariencia), jpeg_b64(frame),
                                     self.get_parameter('timeout').value)
             if objeto != self.objeto:
                 continue  # la misión cambió mientras preguntaba
+            cerca_cm = self.distancia_cm <= LLEGADA_CM
             if caja is None:
-                with self.lock:
-                    if self.cerca:  # lo perdió de cerca: el tracker ya no es confiable, volver a buscar
-                        self.tracker, self.cerca = None, False
-                    if self.tracker is None and not self.llegado:  # no lo vio: girar un paso y volver a mirar
-                        self.girar_hasta = time.monotonic() + PASO_GIRO_S
+                if self.al_frente and cerca_cm:  # tan cerca llena la imagen y el VLM ya no lo reconoce (caneca a 18 cm)
+                    self.llegar(objeto, 'ultrasonico', f'{objeto} a {self.distancia_cm:.0f} cm', segundos)
+                    continue
+                self.al_frente = False
                 self.decision('BUSCAR', f'no veo {objeto}: giro un paso', segundos, True)
+                self.girar(objeto, PASO_GIRO_S)
                 continue
-            ancho = caja[2] - caja[0]
-            if ancho >= ANCHO_LLEGADA:
-                with self.lock:
-                    self.llegado, self.tracker, self.cerca = 'caja', None, False
-                self.decision('LLEGUE', f'{objeto} enfrente (caja de {ancho:.2f} del ancho)', segundos, True)
+            ancho, x = caja[2] - caja[0], caja[0] + caja[2] - 1  # x: centro de la caja en −1..1
+            donde = f'{objeto} en x={caja[0]:.2f}–{caja[2]:.2f}'
+            if llego_por_caja(caja):
+                self.llegar(objeto, 'caja', f'{objeto} enfrente (caja de {ancho:.2f} del ancho)', segundos)
                 continue
-            tracker = self.nuevo_tracker(frame, caja, n0)
-            with self.lock:
-                self.tracker, self.ultima_ubicacion = tracker, time.monotonic()
-                self.visto, self.ultimo_x = time.monotonic(), caja[0] + caja[2] - 1  # centro de la caja en −1..1
-                self.cerca = tracker is not None and ancho >= ANCHO_CERCA
-            self.decision('ACERCARSE' if tracker else 'BUSCAR',
-                          f'{objeto} en x={caja[0]:.2f}–{caja[2]:.2f}' + ('' if tracker else ' (el tracker no lo siguió)'),
-                          segundos, True)
-
-    def nuevo_tracker(self, frame, caja, n0):
-        """Inicia CSRT en el frame que vio el VLM y lo pone al día con los frames que llegaron mientras pensaba."""
-        alto, ancho = frame.shape[:2]
-        tracker = cv2.TrackerCSRT_create()
-        tracker.init(frame, caja_a_pixeles(caja, ancho, alto))
-        for n, f in list(self.buffer):
-            if n > n0 and not tracker.update(f)[0]:
-                return None
-        return tracker
+            self.ultimo_x = x
+            if abs(x) > CENTRAR_X:
+                self.al_frente = False
+                self.decision('DERECHA' if x > 0 else 'IZQUIERDA', f'{donde}: lo centro', segundos, True)
+                self.girar(objeto, PASO_CENTRAR_S)
+                self.ultimo_x = -x  # si ya no se ve es que se pasó: buscarlo hacia el otro lado
+                continue
+            self.al_frente = ancho >= ANCHO_CERCA
+            if self.al_frente and cerca_cm:
+                self.llegar(objeto, 'ultrasonico', f'{objeto} a {self.distancia_cm:.0f} cm', segundos)
+                continue
+            self.decision('ACERCARSE', donde, segundos, True)
+            self.dar_paso(objeto, 0.0, 2.0, PASO_CERCA_S if self.al_frente else PASO_LEJOS_S)
 
     def decision(self, accion, razon, segundos, valida):
         self.get_logger().info(f'{accion} ({segundos:.1f} s): {razon}')

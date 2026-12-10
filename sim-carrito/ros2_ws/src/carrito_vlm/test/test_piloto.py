@@ -54,14 +54,13 @@ def test_hueco():
 
 
 def test_caja_valida_y_objeto():
-    from carrito_vlm.localizador import caja_a_pixeles, objeto_de
+    from carrito_vlm.localizador import objeto_de
     from carrito_vlm.vlm import caja_valida
     assert caja_valida({'found': True, 'bbox_2d': [244, 10, 806, 490]}) == (0.244, 0.01, 0.806, 0.49)
     assert caja_valida({'found': False, 'bbox_2d': [0, 0, 1000, 1000]}) is None
     assert caja_valida({'found': True, 'bbox_2d': [0, 0, 1000, 1000]}) is None  # toda la imagen = no lo vio
     assert caja_valida({'found': True, 'bbox_2d': [1, 2, 3]}) is None
     assert caja_valida('nada') is None
-    assert caja_a_pixeles((0.25, 0.5, 0.75, 1.0), 320, 240) == (80, 120, 160, 120)
     assert objeto_de({'objetivo': 'objeto:silla'}) == 'silla'
     assert objeto_de({'objetivo': 'bano'}) is None and objeto_de(None) is None
     from carrito_vlm.localizador import consulta

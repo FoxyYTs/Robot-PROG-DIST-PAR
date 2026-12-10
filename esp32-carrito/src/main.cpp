@@ -251,7 +251,11 @@ int velocidad(uint8_t cmd) {
 uint32_t duty_objetivo[4] = {0, 0, 0, 0};  // lo que pide la orden
 uint32_t duty_actual[4] = {0, 0, 0, 0};    // lo que tiene el PWM: sube en rampa, baja de golpe
 
-void aplicar(uint8_t cmd) {
+// loop() se bloquea hasta 250 ms en cada ping al agente: la rampa y el fin del pulso van en un esp_timer
+SemaphoreHandle_t mutex_motores;  // aplicar() y tic_motores() corren en tareas distintas
+uint32_t fin_pulso = 0;           // millis() en que se corta el pulso en curso; 0 = no hay
+
+void aplicar_sin_mutex(uint8_t cmd) {
   if (cmd > 6) cmd = 0;  // código desconocido → ALTO
   if (avanza(cmd) && obstaculo) cmd = 0;  // freno local: ATRÁS y giros en el sitio sí se permiten para salir
   // IN en PWM y su pareja en 0: en la parte baja del ciclo el L298N frena el motor (IN1=IN2=0 con EN alto)
@@ -269,10 +273,25 @@ void aplicar(uint8_t cmd) {
   actual = cmd;
 }
 
+void aplicar(uint8_t cmd) {
+  xSemaphoreTake(mutex_motores, portMAX_DELAY);
+  aplicar_sin_mutex(cmd);
+  xSemaphoreGive(mutex_motores);
+}
+
+// Byte de la orden: 3 bits bajos = código; 5 altos = duración en pasos de 50 ms (0 = hasta nueva orden).
+// El pulso lo mide el ESP32: por WiFi el ALTO puede llegar tarde y el giro se alargaba.
 void cmd_CBK(const void *msg_in) {
+  static uint8_t anterior = 0;
+  uint8_t b = ((const std_msgs__msg__UInt8 *)msg_in)->data;
   ultima_orden = millis();
   ordenes++;
-  aplicar(((const std_msgs__msg__UInt8 *)msg_in)->data);
+  if ((b >> 3) && b == anterior) return;  // Linux republica a 5 Hz: el mismo pulso no se repite
+  anterior = b;
+  xSemaphoreTake(mutex_motores, portMAX_DELAY);
+  fin_pulso = (b >> 3) ? max<uint32_t>(1, millis() + (b >> 3) * 50) : 0;
+  aplicar_sin_mutex(b & 7);
+  xSemaphoreGive(mutex_motores);
 }
 
 bool crear_entidades() {
@@ -369,7 +388,25 @@ IPAddress buscar_agente(const Red *red) {
   }
 }
 
+// Cada 10 ms: corta el pulso vencido y acerca el duty de cada IN a su objetivo, de 0 a 255 en RAMPA_MS
+void tic_motores(void *) {
+  if (xSemaphoreTake(mutex_motores, 0) != pdTRUE) return;  // ocupado: será en el tic siguiente
+  if (fin_pulso && (int32_t)(millis() - fin_pulso) >= 0) {
+    fin_pulso = 0;
+    aplicar_sin_mutex(0);
+  }
+  const uint32_t paso = 255 * 10 / RAMPA_MS + 1;
+  for (int i = 0; i < 4; i++) {
+    if (duty_actual[i] < duty_objetivo[i]) {
+      duty_actual[i] = min(duty_objetivo[i], duty_actual[i] + paso);
+      ledcWrite(PWM_CANAL0 + i, duty_actual[i]);
+    }
+  }
+  xSemaphoreGive(mutex_motores);
+}
+
 void setup() {
+  mutex_motores = xSemaphoreCreateMutex();
   // Primero los pines en bajo: 14/15 pueden moverse durante el arranque
   for (int i = 0; i < 4; i++) {
     pinMode(IN_PINS[i], OUTPUT);
@@ -423,25 +460,14 @@ void setup() {
   rango.field_of_view = 0.26;
   rango.min_range = 0.02;
   rango.max_range = 1.03;  // tope de pulseIn(…, 6000)
+  const esp_timer_create_args_t tic = {.callback = tic_motores, .name = "motores"};
+  esp_timer_handle_t timer;
+  ESP_ERROR_CHECK(esp_timer_create(&tic, &timer));
+  ESP_ERROR_CHECK(esp_timer_start_periodic(timer, 10000));
   Serial.println("Setup completo");
 }
 
-// Arranque suave: cada ~10 ms acerca el duty de cada IN a su objetivo, de 0 a 255 en RAMPA_MS
-unsigned long ultima_rampa = 0;
-void rampa() {
-  if (millis() - ultima_rampa < 10) return;
-  ultima_rampa = millis();
-  const uint32_t paso = 255 * 10 / RAMPA_MS + 1;
-  for (int i = 0; i < 4; i++) {
-    if (duty_actual[i] < duty_objetivo[i]) {
-      duty_actual[i] = min(duty_objetivo[i], duty_actual[i] + paso);
-      ledcWrite(PWM_CANAL0 + i, duty_actual[i]);
-    }
-  }
-}
-
 void loop() {
-  rampa();
   ArduinoOTA.handle();
   atender_agente();
   // Watchdog: el lado Linux debe republicar la orden (p. ej. 5 Hz) para seguir moviéndose
@@ -451,7 +477,9 @@ void loop() {
     float d = dist_cm = distancia_cm();
     if ((d < DIST_MIN_CM) != obstaculo) Serial.printf(d < DIST_MIN_CM ? "Obstaculo a %.0f cm\n" : "Camino libre\n", d);
     obstaculo = d < DIST_MIN_CM;
-    if (avanza(actual)) aplicar(actual);  // recalcula la velocidad por distancia (o frena si ya hay obstáculo)
+    xSemaphoreTake(mutex_motores, portMAX_DELAY);  // leer y aplicar juntos: si no, podría revivir un pulso recién cortado
+    if (avanza(actual)) aplicar_sin_mutex(actual);  // recalcula la velocidad por distancia (o frena si ya hay obstáculo)
+    xSemaphoreGive(mutex_motores);
     rango.range = d >= 999 ? INFINITY : d / 100;  // REP 117: +inf = nada en rango
     if (agente == CONECTADO) rcl_publish(&pub_dist, &rango, NULL);
   }

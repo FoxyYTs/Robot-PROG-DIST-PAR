@@ -44,7 +44,8 @@ def test_arbitro():
     assert orden_arbitrada('MOVER', 2.0, 2.0, 'DERECHA', None) == 0  # se acabó el tiempo
     assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', (3, 0.9)) == 3
     assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', (3, 0.2)) == 0  # el piloto se calló
-    assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', (9, 0.9)) == 0  # código desconocido
+    assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', (7, 0.9)) == 0  # código desconocido
+    assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', (4 | 5 << 3, 0.9)) == 4 | 5 << 3  # pulso de 250 ms
     assert orden_arbitrada('MISION', 1.0, 0, 'ALTO', None) == 0
     assert orden_arbitrada('ALTO', 1.0, 5.0, 'ADELANTE', (1, 0.9)) == 0
 
