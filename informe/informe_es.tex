@@ -117,12 +117,12 @@ El autor conserva sus derechos morales conforme a la Ley~23 de 1982 y la Decisi�
 \section*{Resumen}
 \addcontentsline{toc}{section}{Resumen}
 
-En este proyecto construí un carrito robot que obedece órdenes en español (``avanza un poco'', ``¿qué ves?'', ``busca la bolsa morada'') y que funciona como un sistema distribuido. El carrito es un ESP32-CAM con dos motores, una cámara y un sensor ultrasónico; todo lo demás corre en un computador, en contenedores Docker. Un \textbf{agente central} (AG) recibe las órdenes y coordina los demás servicios: un modelo de lenguaje (LLM) que entiende la frase, un modelo de visión (VLM) que mira la cámara, una base de datos MongoDB y los pilotos que proponen movimientos. La página web habla con un API gateway GraphQL federado que une tres subgrafos. El robot y el computador se comunican por WiFi con micro-ROS. Como los modelos tardan segundos en responder, ninguno mueve el carrito directamente: el agente es el único que da órdenes y el ESP32 frena solo si deja de recibirlas. En el piso real, con la versión final, el carrito encontró y alcanzó un objeto en las tres misiones en que se le pidió bien (58, 62 y 75~s).
+En este proyecto construí un carrito robot que obedece órdenes en español (``avanza un poco'', ``¿qué ves?'', ``busca la bolsa morada'') y que funciona como un sistema distribuido. El carrito es un ESP32-CAM con dos motores, una cámara y un sensor ultrasónico; todo lo demás corre en un computador, en contenedores Docker. Un \textbf{agente central} (AG) recibe las órdenes y coordina los demás servicios: un modelo de lenguaje (LLM) que entiende la frase, un modelo de visión (VLM) que mira la cámara, una base de datos MongoDB y los pilotos que proponen movimientos. La página web habla con un API gateway GraphQL federado que une tres subgrafos. El robot y el computador se comunican por WiFi con micro-ROS. Como los modelos tardan segundos en responder, ninguno mueve el carrito directamente: el agente es el único que da órdenes y el ESP32 frena solo si deja de recibirlas. En el piso real, con la versión final y el piloto de reglas apoyado en el VLM, el carrito llegó al objeto en las cuatro misiones en que se le pidió bien (entre 30 y 75~s). Cuando el modelo manejó solo (VLA) no fue confiable: de dos misiones, una salió a medias y la otra falló.
 
 \section*{Abstract}
 \addcontentsline{toc}{section}{Abstract}
 
-In this project I built a robot car that follows written orders in Spanish (``move forward a little'', ``what do you see?'', ``find the purple bag'') and works as a distributed system. The car is an ESP32-CAM with two motors, a camera and an ultrasonic sensor; everything else runs on a computer inside Docker containers. A \textbf{central agent} receives the orders and coordinates the other services: a language model (LLM) that understands the sentence, a vision model (VLM) that looks through the camera, a MongoDB database and the pilots that propose movements. The web page talks to a federated GraphQL API gateway that joins three subgraphs. The robot and the computer communicate over WiFi using micro-ROS. Since the models take seconds to answer, none of them moves the car directly: the agent is the only one that sends commands, and the ESP32 stops by itself if it stops receiving them. On the real floor, with the final version, the car found and reached an object in the three missions that were requested correctly (58, 62 and 75~s).
+In this project I built a robot car that follows written orders in Spanish (``move forward a little'', ``what do you see?'', ``find the purple bag'') and works as a distributed system. The car is an ESP32-CAM with two motors, a camera and an ultrasonic sensor; everything else runs on a computer inside Docker containers. A \textbf{central agent} receives the orders and coordinates the other services: a language model (LLM) that understands the sentence, a vision model (VLM) that looks through the camera, a MongoDB database and the pilots that propose movements. The web page talks to a federated GraphQL API gateway that joins three subgraphs. The robot and the computer communicate over WiFi using micro-ROS. Since the models take seconds to answer, none of them moves the car directly: the agent is the only one that sends commands, and the ESP32 stops by itself if it stops receiving them. On the real floor, with the final version and the rule-based pilot guided by the VLM, the car reached the object in the four missions that were requested correctly (between 30 and 75~s). When the model drove by itself (VLA) it was not reliable: out of two missions, one was a partial success and the other failed.
 
 % ===============================================================
 \clearpage
@@ -293,6 +293,7 @@ La imagen no va por micro-ROS, que no está pensado para mensajes grandes, sino 
 \begin{table}[H]
 \centering
 \caption{Componentes del carrito.}
+\small
 \begin{tabular}{ll}
 \toprule
 Componente & Detalle \\
@@ -400,7 +401,7 @@ El temporizador \emph{no espera} el candado: si está ocupado, lo intenta 10~ms 
 
 \subsection{El árbitro}
 
-Varios programas pueden querer mover el carrito a la vez: la persona con las flechas, el LLM y los tres pilotos. Si todos publicaran en \texttt{/car/command}, el carrito recibiría órdenes contradictorias. La solución es que cada piloto publique solo una \emph{propuesta} en su propio tópico, y el AG decida cuál pasa:
+Varios programas pueden querer mover el carrito a la vez: la persona con las flechas, el LLM y los tres pilotos. Si todos publicaran en \texttt{/car/command}, el carrito recibiría órdenes contradictorias. La solución es que cada piloto publique solo una \emph{propuesta} en su propio tópico, y el AG decida cuál pasa. Además, si en 1,5~s no llega una imagen nueva, ninguna propuesta pasa: sin cámara, los pilotos seguirían moviéndose con la última foto.
 
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}[language=Python, caption={El árbitro (\texttt{carrito\_ag/ag.py}). Todo lo que no sea válido y reciente es ALTO.}]
@@ -605,11 +606,11 @@ Orden & Piloto & Resultado \\
 
 \subsection{Pruebas en el piso real}
 
-El 10 de diciembre probé la búsqueda de objetos con el carrito real, siempre con el piloto ``regla''.
+El 10 de diciembre probé la búsqueda de objetos con el carrito real: primero con el piloto ``regla'' (Tabla~\ref{tab:piso}) y después con el VLA (Tabla~\ref{tab:vla}).
 
 \begin{table}[H]
 \centering
-\caption{Todas las misiones de objeto en el piso (10 de diciembre).}
+\caption{Misiones de objeto en el piso con el piloto ``regla'' (10 de diciembre).}
 \label{tab:piso}
 \small
 \begin{tabularx}{\linewidth}{llX}
@@ -626,17 +627,35 @@ Intermedia & Bolsa morada & Mal: avanzó, la perdió y creyó llegar frente a un
 Final & Taburete & No cuenta: el LLM entendió ``butaca''; se volvió a pedir \\
 \textbf{Final} & Taburete de madera & \textbf{Bien: 62~s} \\
 \textbf{Final} & Bolsa morada & \textbf{Bien: 75~s} \\
+\textbf{Final} & Bolso negro & \textbf{Bien: 30~s} (ya lo tenía de frente; paró con el recuadro en el 56~\% del ancho) \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=0.45\linewidth]{llegada_bolsa.jpg}
+  \includegraphics[width=0.28\linewidth]{llegada_bolsa.jpg}
   \caption{Lo que veía el carrito al llegar a la bolsa morada: ocupa el 77~\% del ancho de la imagen.}
 \end{figure}
 
-Ninguno de los cambios entre la versión inicial y la final tocó el modelo: fueron esperas, tiempos y condiciones de llegada. El sistema distribuido era el problema, no la inteligencia artificial.
+\begin{table}[H]
+\centering
+\caption{Misiones en el piso con el VLA (10 de diciembre).}
+\label{tab:vla}
+\small
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+Objeto & Resultado \\
+\midrule
+Silla, a $\approx$60~cm y a la vista & A medias: se acercó a 34~cm y dijo ALTO a los 57~s, pero siguió avanzando y retrocediendo hasta que la detuve a los 90~s \\
+Bolso negro, fuera de la vista & Mal: en 114~s giró casi todo el tiempo y no llegó \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Qué pasó con el VLA.} Cada decisión le tomó entre 5,5 y 9~s. Falló por dos razones. Primero, \textbf{gira demasiado}: cada giro dura 0,45~s, contra 0,15 a 0,25~s de la regla, así que se salta el objeto; en una de las fotos el bolso parecía estar a la izquierda, el modelo acertó el lado y aun así se pasó. Segundo, \textbf{no sabe terminar}: decir ALTO no cierra la misión, y en la siguiente consulta puede cambiar de opinión. Las dos pruebas del bolso no son comparables entre sí, porque con la regla el carrito arrancó viéndolo de frente y con el VLA no. Después de estas pruebas corregí las dos cosas: giros de 0,25~s medidos por el ESP32, 1,2~s quieto antes de mirar, y la misión termina cuando dice ALTO con algo a menos de 40~cm o dos veces seguidas. El cambio pasa las pruebas automáticas, pero \textbf{no lo volví a probar en el piso}.
+
+En la búsqueda con la regla, ninguno de los cambios entre la versión inicial y la final tocó el modelo: fueron esperas, tiempos y condiciones de llegada. El sistema distribuido era el problema, no la inteligencia artificial.
 
 \subsection{Tiempos y seguridad}
 
@@ -654,8 +673,9 @@ Detección de agente caído / reconexión al volver & $\approx$2~s / $\approx$1~
 Video de la cámara: antes / después de optimizar & 2,5 / 15,3 fps \\
 Tamaño de cada imagen: antes / después & 10,7 / $\approx$4~KB \\
 Interpretar una frase con el LLM & 1--4~s (10 de 10 frases bien) \\
-Ubicar un objeto con el VLM & $\approx$4~s \\
-Pruebas automáticas (pytest) & 45 de 45 \\
+Ubicar un objeto con el VLM & 4--6~s \\
+Decidir un paso con el VLA & 5,5--9~s \\
+Pruebas automáticas (pytest) & 48 de 48 \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -686,6 +706,8 @@ Se reconectaba cada 40~s sin motivo & El \emph{ping} esperaba 100~ms y la red ti
 Los nodos no recibían la distancia & Unos pedían entrega \emph{reliable} y el ESP32 publica \emph{best effort} & La misma calidad de servicio en ambos lados \\
 Una página cualquiera podía mover el carrito & El gateway llamaba a los subgrafos sin \texttt{Origin} y se saltaba el filtro & Filtrar \texttt{Origin} también en el gateway \\
 La cámara salía negra en el piso & El límite de ganancia del OV3660 se escribe como valor crudo, no con la constante & Escribir el valor del registro (1023) \\
+Sin cámara, la misión seguía a ciegas & Los pilotos repetían lo último que vieron & El AG frena si en 1,5~s no llega una imagen \\
+ALTO no cancelaba la frase en curso & La orden se ejecutaba cuando el LLM por fin respondía & Un ALTO descarta las frases en curso \\
 Un modelo lento bloqueaba al siguiente & Si una consulta vence, Ollama la sigue procesando & Tiempo de espera de 20~s y un solo modelo a la vez \\
 \bottomrule
 \end{tabularx}
@@ -694,8 +716,8 @@ Un modelo lento bloqueaba al siguiente & Si una consulta vence, Ollama la sigue 
 \section{Limitaciones}
 
 \begin{itemize}
-  \item \textbf{El VLA no se probó en el piso.} Todas las misiones reales usaron la regla (que en objetos libres se apoya en el VLM para ver).
-  \item \textbf{Pocas pruebas reales.} Tres llegadas buenas muestran que funciona, pero no alcanzan para dar un porcentaje de éxito. Fueron dos objetos, en un mismo sitio y con el objeto cerca.
+  \item \textbf{El VLA no es confiable en el piso}: ninguna de sus dos pruebas terminó bien (Tabla~\ref{tab:vla}). Después le corregí los giros y la llegada, pero falta volver a medirlo.
+  \item \textbf{Pocas pruebas reales.} Cuatro llegadas buenas con la regla muestran que funciona, pero no alcanzan para dar un porcentaje de éxito. Fueron tres objetos y casi siempre cerca.
   \item \textbf{Es lento}: unos 6~s por paso, casi todos esperando al modelo.
   \item \textbf{El ultrasónico ve mal las telas}: marcó 40~cm con la bolsa pegada. No se puede confiar en el freno automático con objetos blandos.
   \item \textbf{No rodea obstáculos grandes}: si algo tapa el objetivo desde el principio, la regla no lo encuentra.
@@ -705,7 +727,6 @@ Un modelo lento bloqueaba al siguiente & Si una consulta vence, Ollama la sigue 
 \end{itemize}
 
 % ===============================================================
-\clearpage
 \section{Conclusiones}
 
 \begin{enumerate}
@@ -713,15 +734,15 @@ Un modelo lento bloqueaba al siguiente & Si una consulta vence, Ollama la sigue 
   \item \textbf{La seguridad tiene que estar en el robot, no en la red.} Al tumbar a propósito el agente micro-ROS y el AG con el carrito en marcha, frenó siempre en menos de medio segundo, sin que nadie le dijera.
   \item \textbf{Un solo dueño por recurso.} Que solo el AG publique en \texttt{/car/command} eliminó las órdenes contradictorias. Es la misma idea de un \emph{mutex}, aplicada entre programas.
   \item \textbf{La misma interfaz para la simulación y el robot} permitió desarrollar casi todo sin el carrito armado. Aun así, en el piso aparecieron fallas que la simulación no mostraba, casi todas de tiempo: retrasos del WiFi, del video y de los temporizadores.
-  \item \textbf{Un modelo más inteligente no siempre maneja mejor.} Una regla sencilla llegó 12 de 15 veces y el VLA 2 de 10. Lo que mejor funcionó fue combinarlos: el modelo dice dónde está el objeto y la regla se encarga de moverse.
+  \item \textbf{Un modelo más inteligente no siempre maneja mejor.} En simulación, una regla sencilla llegó 12 de 15 veces y el VLA 2 de 10; en el piso se repitió la diferencia. Lo que mejor funcionó fue combinarlos: el modelo dice dónde está el objeto y la regla se encarga de moverse.
   \item \textbf{Los problemas más difíciles fueron de sistemas distribuidos}, no de inteligencia artificial: calidades de servicio que no coincidían, IPv6 sin salida, temporizadores encadenados, reconexiones. Las pruebas en el piso pasaron de fallar a funcionar sin cambiar el modelo.
-  \item Como mejora, probaría el VLA en el piso, un modelo más rápido para buscar, y una forma de rodear obstáculos. También haría muchas más pruebas para poder dar un porcentaje de éxito.
+  \item Como mejora, volvería a medir el VLA con los giros y la llegada ya corregidos, probaría un modelo más rápido para buscar y agregaría una forma de rodear obstáculos. También haría muchas más pruebas para poder dar un porcentaje de éxito.
 \end{enumerate}
 
 % ===============================================================
 \section{Cómo ejecutarlo}
 
-Se necesita Docker con una tarjeta NVIDIA, la imagen base de ROS~2 y Gazebo que usa \texttt{sim-carrito/Dockerfile}, y una clave de Groq en \texttt{sim-carrito/.env}. Las claves no están en el repositorio.
+Se necesita Docker con una tarjeta NVIDIA, la imagen base de ROS~2 y Gazebo que usa \texttt{sim-carrito/Dockerfile}, y una clave de Groq en \texttt{sim-carrito/.env}. Las claves no están en el repositorio. Con el carrito real hay que esperar unos 10~s antes de la primera orden. El detalle está en el \texttt{README.md} del repositorio: \url{https://github.com/FoxyYTs/Robot-PROG-DIST-PAR}.
 
 \begin{lstlisting}[language=bash]
 cd sim-carrito
@@ -733,35 +754,5 @@ cd ../esp32-carrito
 pio run -e esp32cam -t upload    # firmware por USB
 pio run -e ota -t upload         # firmware por WiFi
 \end{lstlisting}
-
-Con el carrito real hay que esperar unos 10~s antes de la primera orden, mientras los nodos se descubren. El detalle está en el \texttt{README.md} del repositorio: \url{https://github.com/FoxyYTs/Robot-PROG-DIST-PAR}.
-
-% ===============================================================
-\clearpage
-\section{Bitácora de uso de IA}
-
-Usé Claude Code como asistente de programación durante el proyecto. Esta tabla resume las consultas principales.
-
-\begin{table}[H]
-\centering
-\caption{Bitácora de uso de IA.}
-\scriptsize
-\begin{tabularx}{\linewidth}{>{\raggedright}p{0.9cm}>{\raggedright}p{1.5cm}>{\raggedright}X>{\raggedright}X>{\raggedright}p{2.2cm}>{\raggedright\arraybackslash}X}
-\toprule
-Fecha & Parte & Consulta (resumen) & ¿Qué se obtuvo? & ¿Funcionó? & ¿Qué decidí o qué cambió? \\
-\midrule
-19/11 & Simulación & Simular el carrito mientras se arma el real & Sala en Gazebo, \path{puente.py} y piloto por regla & Sí, con fallas al esquivar & Debía usar los mismos tópicos que el ESP32 \\
-19/11 & Visión & Poner un VLM local a manejar el carrito & Pilotos VLM y VLA, y comparación de 4 modelos & No: 2/10 y 1/10 & La regla quedó como piloto por defecto \\
-26/11 & Robot real & Conectar el carrito real con los mismos nodos & Cámara por HTTP y nodo \path{camara_esp32} & Sí & Se cambió el HC-SR04, que estaba dañado \\
-30/11 & AG & Plan e implementación del agente según el diagrama del docente & AG, API GraphQL, MongoDB y página en Vue & Sí & Elegí hacer órdenes libres y también misiones de casa; Python para GraphQL y Vue para la página \\
-30/11 & Cámara & Subir los cuadros por segundo y ver mejor con poca luz & JPEG por hardware, video MJPEG y ajuste de ganancia & Sí: de 2,5 a 15,3 fps & Descarté el realce de contraste (CLAHE): se veía peor \\
-01/12 & Gateway & Un solo punto de entrada para LLM, VLM y robot & Gateway federado con tres subgrafos & Sí & --- \\
-01/12 & Objetos & Acercarse a cualquier objeto & Evaluación de YOLO y localizador con VLM & A medias & Escogí VLM más seguimiento; YOLO casi no reconocía nada con esta cámara \\
-04/12 & Pruebas & Probar el sistema completo en simulación & Batería de 8 casos & 2 fallas corregidas & Quité la calibración de color mala \\
-10/12 & Piso & Los giros salen unas veces bruscos y otras suaves, y no encuentra la bolsa & Diagnóstico y tres arreglos: mirar quieto, pasos medidos en el ESP32 y llegada confirmada & Sí: 58, 62 y 75~s & Aprobé los tres arreglos y probé además con un taburete \\
-10/12 & Informe & Redactar este informe en LaTeX & Este documento & No aplica & Pendiente de mi revisión \\
-\bottomrule
-\end{tabularx}
-\end{table}
 
 \end{document}

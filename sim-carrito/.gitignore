@@ -2,7 +2,7 @@ ros2_ws/build
 ros2_ws/install
 ros2_ws/log
 __pycache__
-ros2_ws/calibracion_colores.json
+ros2_ws/calibracion_colores*.json
 
 # Modo Wall-E: el MP3 tiene derechos de autor, va solo en local
 frontend/public/musica/*.mp3

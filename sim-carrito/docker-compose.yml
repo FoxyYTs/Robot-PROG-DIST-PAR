@@ -7,6 +7,7 @@ services:
     container_name: ollama-carrito
     network_mode: host  # API en 127.0.0.1:11434
     environment:
+      OLLAMA_HOST: 127.0.0.1:11434  # la imagen trae 0.0.0.0: con la red del host quedaba abierto a toda la red
       # Menos VRAM por token para que el modelo de 4B quepa entero en los 4 GB de la RTX 3050
       OLLAMA_FLASH_ATTENTION: "1"
       OLLAMA_KV_CACHE_TYPE: q8_0

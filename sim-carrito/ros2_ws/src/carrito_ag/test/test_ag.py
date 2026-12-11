@@ -1,5 +1,10 @@
 # © 2026 José Andrés Daza Gallego. Todos los derechos reservados. Ver LICENSE.
-from carrito_ag.ag import binario, orden_arbitrada
+import threading
+
+import pytest
+import rclpy
+
+from carrito_ag.ag import Agente, binario, orden_arbitrada
 from carrito_ag.llm import SEG_DEFECTO, SEG_MAX, SEG_MIN, interpretar, validar
 
 
@@ -115,3 +120,45 @@ def test_decision_respeta_la_fuente():
     Agente.decision_cbk(f, SimpleNamespace(data=json.dumps({'accion': 'BUSCAR', 'fuente': 'vlm'})))
     Agente.decision_cbk(f, SimpleNamespace(data=json.dumps({'accion': 'ADELANTE'})))
     assert [d['fuente'] for d in f.decisiones] == ['vlm', 'regla']
+
+
+@pytest.fixture
+def agente():
+    rclpy.init()
+    ag = Agente()
+    ag.registro.guardar = lambda *a: None
+    ag.publicado = []
+    ag.pub_cmd.publish = lambda m: ag.publicado.append(m.data)
+    yield ag
+    ag.detener()
+    ag.destroy_node()
+    rclpy.shutdown()
+
+
+def test_sin_camara_la_mision_frena(agente):
+    agente.iniciar_mision('pelota_roja', 'regla')
+    agente.imagen_cbk('foto')
+    agente.propuesta_cbk('regla', 1)
+    agente.arbitrar()
+    assert agente.publicado[-1] == 1
+    agente.imagen_t -= 10  # la cámara se cayó hace 10 s y el piloto sigue proponiendo ADELANTE
+    agente.arbitrar()
+    assert agente.publicado[-1] == 0
+    agente.mover('ADELANTE', 1)  # a mano sí se puede manejar sin cámara
+    assert agente.publicado[-1] == 1
+
+
+def test_alto_cancela_la_frase_en_curso(agente):
+    llm, suelta = threading.Event(), threading.Event()
+
+    def lento(frase):
+        llm.set()
+        suelta.wait(5)
+        return {'tipo': 'MOVER', 'accion': 'ADELANTE', 'segundos': 1.0, 'objetivo': None, 'razon': ''}
+    agente.interpretar = lento
+    futuro = agente.ordenar('avanza')
+    llm.wait(5)
+    agente.detener()  # ALTO mientras el LLM piensa
+    suelta.set()
+    assert futuro.result(5)['tipo'] == 'ALTO' and agente.modo == 'ALTO'
+    assert agente.ordenar('avanza').result(5)['tipo'] == 'MOVER' and agente.modo == 'MOVER'  # la siguiente sí vale

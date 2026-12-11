@@ -36,6 +36,7 @@ from carrito_ag.registro import Registro
 ESTRATEGIAS = ['regla', 'vlm', 'vla']  # regla = seguidor.py, vlm = hibrido.py, vla = piloto.py
 CODIGOS = ACCIONES + ['CURVA_IZQ', 'CURVA_DER']  # nombre de cada código de /car/command (5 = 101, 6 = 110)
 SILENCIO_S = 0.5  # propuesta más vieja que esto no cuenta: igual que el watchdog del firmware
+SIN_IMAGEN_S = 1.5  # sin imagen nueva en este tiempo, una misión no se mueve: los pilotos seguirían la última foto a ciegas
 
 
 def binario(codigo):
@@ -67,6 +68,8 @@ class Agente(Node):
         self.distancia_cm = None
         self.ultima_intencion = None
         self.imagen = None
+        self.imagen_t = -math.inf
+        self.altos = 0  # cuántas veces se ha pedido ALTO: cancela la frase que el LLM esté interpretando
         self.bridge = CvBridge()
         self.decisiones = deque(maxlen=100)
         self.n_decision = 0
@@ -92,10 +95,12 @@ class Agente(Node):
     def ordenar(self, frase, estrategia=None):
         """Interpreta la frase en otro hilo; devuelve un Future con la intención. estrategia = la de la misión si sale una."""
         self.get_logger().info(f'Orden: {frase!r}')
-        return self.llm.submit(self._ordenar, frase, estrategia)
+        return self.llm.submit(self._ordenar, frase, estrategia, self.altos)
 
-    def _ordenar(self, frase, estrategia=None):
+    def _ordenar(self, frase, estrategia, altos):
         i = self.interpretar(frase)
+        if altos != self.altos:
+            i = {**alto('cancelada: se pidió ALTO mientras se interpretaba'), 'latencia': i.get('latencia')}
         self.get_logger().info(f'LLM → {i}')
         self.ultima_intencion = {'frase': frase, **i}
         self.registro.guardar('orden', self.ultima_intencion)
@@ -108,7 +113,7 @@ class Agente(Node):
             i = {**i, 'razon': d['texto'] + (f" (veo: {', '.join(d['objetos'])})" if d['objetos'] else '')}
             self.ultima_intencion = {'frase': frase, **i}
         elif i['tipo'] == 'ALTO':
-            self.detener()
+            self.detener(cancelar_frases=False)  # las frases que se enviaron después siguen en la cola
         # NINGUNA: no cambia lo que esté haciendo
         return i
 
@@ -146,8 +151,9 @@ class Agente(Node):
         self.anunciar_mision()
         self.arbitrar()
 
-    def detener(self):
+    def detener(self, cancelar_frases=True):
         with self.lock:
+            self.altos += cancelar_frases
             self.modo, self.accion, self.mision = 'ALTO', 'ALTO', None
         self.registro.guardar('detener', {})
         self.anunciar_mision()
@@ -208,6 +214,7 @@ class Agente(Node):
     # --- ROS ---
     def imagen_cbk(self, msg):
         self.imagen = msg
+        self.imagen_t = time.monotonic()
 
     def decision_cbk(self, msg):
         try:
@@ -241,7 +248,8 @@ class Agente(Node):
         with self.lock:
             if self.modo == 'MOVER' and time.monotonic() >= self.hasta:
                 self.modo, self.accion = 'ALTO', 'ALTO'
-            propuesta = self.propuestas.get(self.mision['estrategia']) if self.mision else None
+            con_imagen = time.monotonic() - self.imagen_t < SIN_IMAGEN_S
+            propuesta = self.propuestas.get(self.mision['estrategia']) if self.mision and con_imagen else None
             codigo = orden_arbitrada(self.modo, time.monotonic(), self.hasta, self.accion, propuesta)
             if codigo & 7 != self.codigo:
                 self.codigo = codigo & 7

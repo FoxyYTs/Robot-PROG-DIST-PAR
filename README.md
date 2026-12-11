@@ -47,7 +47,7 @@ Variables útiles: `PILOTO=ag|regla|vlm|hibrido|ninguno` (por defecto `ag`), `CA
 | 4000 | API gateway | 127.0.0.1, Host y Origin filtrados |
 | 8000 / 8001 / 8002 | Subgrafos robot / lenguaje / visión | 127.0.0.1, Host y Origin filtrados |
 | 27017 | MongoDB (historial) | 127.0.0.1 |
-| 11434 | Ollama (qwen3-vl:4b-instruct) | host |
+| 11434 | Ollama (qwen3-vl:4b-instruct) | 127.0.0.1 |
 | UDP 8888 | micro-ROS agent | red del carrito (ufw) |
 | TCP 3233 | OTA (espota) | red del carrito (ufw) |
 | ESP32 :80 / :81 | `/estado`, `/capture` / `/stream` | red del carrito |

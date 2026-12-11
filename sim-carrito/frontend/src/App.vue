@@ -276,9 +276,7 @@ onMounted(() => {
       const dec = d.decisiones
       decisiones.value = [dec, ...decisiones.value].slice(0, 15)
       if (dec.fuente === 'vlm' || dec.fuente === 'vla') marcar(dec.fuente, `${dec.accion}: ${dec.razon}`, dec.latencia * 1000)
-      // el VLA no dice LLEGUE: elige ALTO cuando cree que cumplió la misión
-      const llego = dec.accion === 'LLEGUE' || (dec.fuente === 'vla' && dec.accion === 'ALTO' && dec.valida)
-      if (llego && !sonando.value) tocarMusica()
+      if (dec.accion === 'LLEGUE' && !sonando.value) tocarMusica()
     }))
   cargarHistorial()
   reloj = setInterval(cargarHistorial, 5000)

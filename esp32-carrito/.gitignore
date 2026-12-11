@@ -4,3 +4,6 @@ ros2_ws/build
 ros2_ws/install
 ros2_ws/log
 secrets.ini
+# Los genera PlatformIO con rutas de este equipo
+.vscode/c_cpp_properties.json
+.vscode/launch.json

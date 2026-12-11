@@ -15,6 +15,9 @@ from std_msgs.msg import String, UInt8
 from carrito_sim.mision import Mision
 from carrito_vlm.vlm import SIN_ECO, consultar, jpeg_b64, texto_distancia
 
+QUIETO_S = 1.2  # tras cada paso, dejar que el carrito pare y llegue una foto nueva (la de mitad del giro sale movida)
+MARGEN_S = 0.4  # la orden se sostiene esto de más: el paso lo corta el ESP32
+LLEGADA_CM = 40  # el mismo límite que se le da al modelo en SISTEMA
 ACCIONES = ['ALTO', 'ADELANTE', 'ATRAS', 'IZQUIERDA', 'DERECHA']  # índice = código de /car/command
 
 SISTEMA = (
@@ -30,6 +33,16 @@ SISTEMA = (
     'ALTO, sin retroceder. Si un mueble o pared bloquea el camino, retrocede o gira para rodearlo. '
     'En "razon" describe en una frase corta qué ves y por qué eliges la acción.'
 )
+
+
+def con_pulso(codigo, segundos):
+    """Byte de /car/command: 3 bits bajos = código, 5 altos = duración × 50 ms, que mide el ESP32."""
+    return codigo | min(31, round(segundos / 0.05)) << 3
+
+
+def mision_cumplida(accion, distancia_cm, historial):
+    """ALTO con algo cerca, o dos ALTO seguidos (los objetos bajos no los ve el ultrasónico)."""
+    return accion == 'ALTO' and (distancia_cm < LLEGADA_CM or historial[-1:] == ['ALTO'])
 
 
 def armar_prompt(mision, distancia_cm, historial):
@@ -52,13 +65,14 @@ class Piloto(Node):
         self.declare_parameter('mision', 'busca la pelota roja y detente frente a ella, sin chocarla')
         self.declare_parameter('t_adelante', 1.0)
         self.declare_parameter('t_atras', 0.6)
-        self.declare_parameter('t_giro', 0.45)
+        self.declare_parameter('t_giro', 0.25)
         self.declare_parameter('timeout', 10.0)
         self.bridge = CvBridge()
         self.imagen = None
         self.distancia = SIN_ECO
         self.orden = 0
         self.historial = []
+        self.cumplida = None  # texto de la misión en la que ya llegó: no se vuelve a preguntar hasta que cambie
         self.mision = Mision(self, 'vla')
         self.pub = self.create_publisher(UInt8, 'car/command', 10)
         self.pub_decision = self.create_publisher(String, 'car/decision', 10)
@@ -83,21 +97,30 @@ class Piloto(Node):
 
     def ciclo(self):
         duracion = {1: 't_adelante', 2: 't_atras', 3: 't_giro', 4: 't_giro'}
+        anterior = None  # misión de la vuelta anterior
         while rclpy.ok():
             self.orden = 0
             time.sleep(0.4)  # que el carrito se asiente y llegue una foto sin movimiento
             if not self.mision.activa:
-                self.historial = []
+                anterior = None
                 continue
-            if self.imagen is None:
+            texto = self.mision.texto or self.p('mision')
+            if texto != anterior:
+                anterior, self.historial, self.cumplida = texto, [], None
+            if self.imagen is None or texto == self.cumplida:
                 continue
             bgr = self.bridge.imgmsg_to_cv2(self.imagen, 'bgr8')
             distancia = self.distancia
             accion, razon, segundos = consultar(
-                self.p('modelo'), SISTEMA, armar_prompt(self.mision.texto or self.p('mision'), distancia, self.historial),
+                self.p('modelo'), SISTEMA, armar_prompt(texto, distancia, self.historial),
                 jpeg_b64(bgr), 'accion', ACCIONES, self.p('timeout'))
+            if not self.mision.activa or texto != (self.mision.texto or self.p('mision')):
+                continue  # la misión cambió o se canceló mientras preguntaba
+            llego = mision_cumplida(accion, distancia, self.historial)
+            if llego and self.mision.con_ag:  # sin AG (evaluaciones) sigue decidiendo: nadie le avisa de otra misión
+                self.cumplida = texto
             self.pub_decision.publish(String(data=json.dumps(
-                {'accion': accion or 'ALTO', 'razon': razon, 'latencia': round(segundos, 2),
+                {'accion': 'LLEGUE' if llego else accion or 'ALTO', 'razon': razon, 'latencia': round(segundos, 2),
                  'distancia_cm': round(distancia), 'valida': accion is not None, 'fuente': 'vla'}, ensure_ascii=False)))
             if accion is None:
                 self.get_logger().warn(f'Respuesta no válida ({segundos:.1f} s): {razon}. ALTO')
@@ -107,8 +130,11 @@ class Piloto(Node):
             self.historial = (self.historial + [accion])[-3:]
             codigo = ACCIONES.index(accion)
             if codigo:
-                self.orden = codigo
-                time.sleep(self.p(duracion[codigo]))
+                segundos = self.p(duracion[codigo])
+                self.orden = con_pulso(codigo, segundos)
+                time.sleep(segundos + MARGEN_S)
+                self.orden = 0
+                time.sleep(QUIETO_S)
 
 
 def main(args=None):

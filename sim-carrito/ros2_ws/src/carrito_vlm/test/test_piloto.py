@@ -4,7 +4,7 @@ import math
 from carrito_sim.seguidor import ALTO, DERECHA, IZQUIERDA
 from carrito_vlm.evaluar import hueco
 from carrito_vlm.hibrido import INTENCIONES, ejecutar, hay_evento, maniobra
-from carrito_vlm.piloto import ACCIONES, armar_prompt
+from carrito_vlm.piloto import ACCIONES, armar_prompt, con_pulso, mision_cumplida
 from carrito_vlm.vlm import parsear
 
 
@@ -26,6 +26,17 @@ def test_armar_prompt():
     assert 'obstáculo a 34 cm' in p and 'IZQUIERDA, ADELANTE' in p
     assert 'gira otra vez a la IZQUIERDA' in p
     assert 'gira otra vez' not in armar_prompt('x', 999, ['ADELANTE'])
+
+
+def test_vla_pulso_y_llegada():
+    assert con_pulso(4, 0.25) == 4 | 5 << 3
+    assert con_pulso(1, 1.0) == 1 | 20 << 3
+    assert con_pulso(1, 9) == 1 | 31 << 3  # no se sale del byte
+    assert mision_cumplida('ALTO', 34, ['ATRAS'])
+    assert not mision_cumplida('ALTO', 999, ['ADELANTE'])  # un solo ALTO de lejos no basta
+    assert mision_cumplida('ALTO', 999, ['ADELANTE', 'ALTO'])
+    assert not mision_cumplida('ADELANTE', 20, ['ALTO'])
+    assert not mision_cumplida(None, 20, ['ALTO'])  # respuesta inválida
 
 
 def test_ejecutar():
